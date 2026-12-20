@@ -1,0 +1,85 @@
+# imu_sim: gyroscope and accelerometer test simulation and analysis
+
+This project simulates IMU lab tests and analyzes the results:
+- a 3-axis gyro and 3-axis accelerometer sampled at **1000 Hz**, written to packed binary files
+- **rate-table truth** from a **2-axis** table, at a lower rate (100 Hz)
+- **per-sensor temperatures** and housekeeping data (10 Hz)
+- an **answer key** that holds every injected error, so an analysis can be scored against it
+
+Errors are added through a scenario JSON file, one term at a time. The first scenario is a 6-hour static noise test.
+
+```
+pip install -r requirements.txt
+python -m imusim.generate scenarios/noise_test_6h.json -o data/noise_test_6h   # ~1 min, ~1 GB
+python -m analysis.noise_report data/noise_test_6h                              # ~1.5 min
+python -m pytest -q tests
+```
+
+## Layout
+| Path | What |
+|---|---|
+| `imusim/formats.py` | Binary record layouts, JSON sidecars, `read()` (memory-mapped) |
+| `imusim/frames.py` | NED site model, gravity, Earth rate, 2-axis table kinematics, ideal IMU output |
+| `imusim/errors.py` | White noise, flicker (bias instability), rate random walk, and deterministic terms (bias, scale factor, misalignment, temperature coefficient, g-sensitivity) |
+| `imusim/thermal.py` | Chamber temperature plus IMU self-heating warm-up for each sensor die |
+| `imusim/generate.py` | Turns a scenario into the dataset |
+| `analysis/allan.py` | Overlapping Allan deviation and IEEE-952 N/B/K fit |
+| `analysis/noise_report.py` | Truth→IMU transform, bias, ADEV, plots, scoring against the answer key |
+| `scenarios/*.json` | Test definitions |
+| `docs/cots_imu.md` | Notes on building a real IMU from COTS parts to check this analysis against |
+
+## Dataset contents (`data/<scenario>/`)
+| File | Rate | Record | Contents |
+|---|---|---|---|
+| `imu.bin` | 1000 Hz | 40 B | `t_ns u64, seq u32, status u32, gyro f32[3] rad/s, accel f32[3] m/s²` (IMU case frame B) |
+| `imu_hk.bin` | 10 Hz | 48 B | `t_ns, seq, status, temp_gyro f32[3], temp_accel f32[3], temp_board f32, supply_v f32` |
+| `table_truth.bin` | 100 Hz | 80 B | `t_ns, seq, status, outer/inner pos f64 deg, outer/inner rate f64 deg/s, outer/inner cmd f64 deg, chamber_temp f32, ambient_temp f32` |
+| `*.bin.json` | n/a | n/a | Sidecar listing every field's offset, type, shape and units |
+| `test_meta.json` | n/a | n/a | What a lab analyst would know: site, table geometry, nominal mounting |
+| `answer_key.json` | n/a | n/a | **Hidden truth:** the full scenario, true mounting matrix (with fixture misalignment), and SI noise parameters |
+
+All binary data is little-endian with no padding and no header. All streams share one clock (`t_ns` since IMU power-on).
+- Python: `imusim.formats.read(path)`
+- MATLAB: `fread` using the offsets in the sidecar
+- C: a `#pragma pack(1)` struct
+
+## Frames (needed to compare table truth with the IMU)
+- **L**: local NED frame at the site.
+- **O**: outer gimbal. The outer axis is vertical. At outer angle 0, O‑x points at `zero_heading_deg` (measured clockwise from North).
+- **P**: platen. The inner axis is horizontal, along O‑x.
+- **B**: IMU case frame.
+
+Each matrix C_XY converts a vector from frame Y into frame X:
+- `C_LP = Rz(zero_heading + outer) · Rx(inner)`
+- `C_PB` = nominal mounting (in `test_meta.json`) × a small unknown fixture misalignment
+
+Expected IMU output:
+- `ω_B = C_BP (ω_table,P + C_PL ω_ie,L)`
+- `f_B = C_BP C_PL [0, 0, −g]`
+
+The analyst knows only the *nominal* `C_PB`. Estimating the true matrix is part of the job, and it needs a multi-position test.
+
+## Scenario 1: `noise_test_6h` (results)
+Test setup:
+- The table is parked at outer 0°, inner 0° for 6 h.
+- The chamber is at 25 °C with ±0.05 °C cycling. The IMU dies warm by about 8 °C during the first hour.
+- Active errors: white noise, bias instability, rate random walk and turn-on bias only. All other error terms are present in the scenario but set to 0.
+
+| | White noise (N) | Bias instability floor (B) | RRW (K) |
+|---|---|---|---|
+| Gyro, estimate vs. truth | within 0.1 % | within 9 % | poor (−100 … +33 %) |
+| Accel, estimate vs. truth | within 0.1 % | within 6 % | poor (−80 … −47 %) |
+
+What these results mean:
+- **RRW is not observable** in 6 h with these sensor grades. It only rises above the flicker floor at τ ≳ 1 h, where the record has few independent samples. To measure K, run 24–72 h or use a grade with a larger K.
+- **The single-position "bias" is not the sensor bias.**
+  - Horizontal accelerometer axes absorb fixture misalignment × g. A 0.5 mrad tilt gives about 500 µg, which is why the X estimate is 660 µg against a true bias of 150 µg.
+  - The mean gyro output also wanders by several deg/h over 6 h because of RRW and flicker.
+  - Separating bias from misalignment needs the multi-position test in the roadmap.
+
+## Roadmap (suggested order)
+1. **Multi-position static test** (6-position tumble or 12-point). Estimate accel bias, scale factor and misalignment, plus the true `C_PB`.
+2. **Rate-transfer test** (± rate steps on each axis). Estimate gyro scale factor, misalignment and g-sensitivity. This step adds lever-arm terms to `frames.ideal_imu`.
+3. **Thermal**: chamber ramps and soaks. Turn on the temperature coefficients and fit them using `imu_hk` temperatures.
+4. **Sensor-level effects**: quantization (integer output with LSB), SF nonlinearity and asymmetry, clipping, bandwidth and anti-alias filtering, vibration rectification.
+5. **Timing**: clock drift and jitter between the IMU and the table, dropped samples, status flags. Data from a real IMU will need all of these.
