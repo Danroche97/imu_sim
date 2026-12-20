@@ -142,6 +142,121 @@ Air damping sets Q, and Q sets the drive power, the sense gain and the Brownian 
 
 Squeeze-film damping is another reason the IPG's out-of-plane sense mode behaves differently, and why both designs need a good vacuum package. A slow vacuum leak over years shows up as a drift in Q, which changes scale factor and noise.
 
+
+### 2.7 The combs: how the mass is pushed and watched
+
+**Comb fingers** are the most recognizable feature of a MEMS gyro under a microscope. They're rows of interdigitated silicon fingers:
+- **Rotor** fingers are attached to the moving mass (or frame).
+- **Stator** fingers are anchored to the substrate.
+
+A voltage between rotor and stator stores electrostatic energy in the capacitance between the fingers. That energy can **push** the mass, and the capacitance change can **measure** its motion. Combs come in two geometries, depending on which way the mass moves relative to the fingers:
+
+![Comb drive and sense comb](figures/combs.png)
+
+| Type | Motion relative to fingers | Capacitance | Main job | Used in this IMU for |
+|---|---|---|---|---|
+| **Area-varying** (longitudinal) comb | **along** the fingers; overlap changes | $C = \dfrac{2N\varepsilon_0 h\,(L_0+x)}{g}$, linear in $x$ | drive (actuation), drive pickoff | the **drive** of all three chips |
+| **Gap-varying** (transverse) comb | **across** the fingers; gap changes | $C_\pm = \dfrac{N\varepsilon_0 h L}{g \mp y}$, nonlinear, very sensitive | sense, frequency tuning, force feedback | the **OPG's in-plane sense** |
+
+$N$ is the number of rotor fingers, $h$ the finger height (thickness, into the page), $g$ the finger gap, and $L_0$ or $L$ the overlap. The factor 2 in the area-varying formula is because each rotor finger has a stator on both sides.
+
+#### Why a comb, and not just a plate, for the drive
+
+A parallel-plate actuator pulls harder as the gap closes ($F \propto 1/(g-y)^2$). It goes unstable ("pull-in") once the motion exceeds about $g/3$, so its stroke is limited to a fraction of a micron or so.
+
+The drive needs **10 µm** of stroke. An area-varying comb delivers this, because its capacitance grows *linearly* with overlap:
+- The force doesn't depend on position.
+- The stroke is limited only by finger length, not by the gap.
+
+That gives a large, clean, linear drive.
+
+#### The force, from the energy
+
+At constant voltage $V$, the electrostatic force is the derivative of the stored energy $U = \tfrac12 C V^2$:
+
+```math
+F_x = \frac{\partial U}{\partial x}\Big|_V = \frac12 V^2\frac{dC}{dx},
+\qquad
+\frac{dC}{dx} = \frac{2N\varepsilon_0 h}{g}
+```
+
+For the reference comb ($N$ = 100, $h$ = 30 µm, $g$ = 2 µm): $dC/dx$ = 2.7 × 10⁻⁸ F/m, and the static capacitance is about 0.53 pF with $L_0$ = 20 µm. Fringing fields add some tens of percent in practice.
+
+**The force goes as V², which shapes how the comb is driven:**
+- **Pure AC** $v_a\sin\omega t$ gives a force at **2ω** (and DC). To excite resonance at $\omega_d$ you'd drive at $\omega_d/2$.
+- **DC bias + AC**, $V = V_{DC} + v_a\sin\omega t$:
+
+```math
+F = \tfrac12\frac{dC}{dx}\Big[\underbrace{V_{DC}^2 + \tfrac12 v_a^2}_{\text{DC}} + \underbrace{2V_{DC}v_a\sin\omega t}_{\text{at }\omega} - \underbrace{\tfrac12 v_a^2\cos 2\omega t}_{\text{at }2\omega}\Big]
+```
+
+  Only the ω term matters at resonance. The DC term just shifts the rest position slightly.
+- **Push-pull:** two combs on opposite sides, one at $V_{DC}+v$ and one at $V_{DC}-v$. The DC and 2ω terms cancel, leaving
+
+```math
+F_{\text{net}} = 2\,V_{DC}\,v_a\,\frac{dC}{dx}\sin\omega t
+```
+
+  With 10 V DC and 1 V AC that's **0.53 µN**. That's comfortably more than the 0.16 µN the high-Q drive needs (§2.4), and it explains why drive voltages are only a few volts.
+
+#### Watching the drive: pickoff combs and the motional current
+
+A separate, biased comb measures the drive motion for the PLL and AGC (§5.1). As the overlap changes, its charge $q = C V_{DC}$ changes, giving a **motional current** proportional to *velocity*:
+
+```math
+i_{\text{mot}} = V_{DC}\,\frac{dC}{dx}\,\dot x
+\qquad\Rightarrow\qquad
+\hat i = V_{DC}\frac{dC}{dx}\,x_d\omega_d \approx 0.33\ \mu\text{A}
+```
+
+**Feedthrough** is the catch. The drive voltage also couples straight through stray capacitance, giving a current $\omega C_{\text{par}} v_a$ at the *same* frequency (≈ 0.07 µA through 0.5 pF at 1 V, 20 kHz). That's comparable to the motional signal and indistinguishable from it by frequency. Feedthrough corrupts the phase reference that demodulation relies on (§6.3), so designs fight it in several ways:
+- physically separated drive and pickoff combs, with grounded shields
+- differential pickoff
+- driving at $\omega_d/2$ so the feedthrough lands at a different frequency than the motion
+
+#### Sensing with a comb (OPG)
+
+For the OPG's in-plane sense, each rotor finger sits between an S+ stator above and an S− stator below. A motion $y$ closes one gap and opens the other:
+
+```math
+\Delta C = C_+ - C_- = N\varepsilon_0 h L\left(\frac{1}{g-y} - \frac{1}{g+y}\right) \approx \frac{2N\varepsilon_0 h L}{g^2}\,y
+```
+
+- **Sensitivity goes as 1/g².** With $N$ = 100, $L$ = 100 µm, $g$ = 2 µm, $d\Delta C/dy$ ≈ 1.3 × 10⁻⁶ F/m. That's ~50× more than the area-varying comb, which is why gap-varying combs are used for the tiny sense motion.
+- **The reference device's 1 °/s motion** (0.14 nm, §5.2) gives ≈ **180 aF**.
+- **The differential pair** cancels common-mode errors such as temperature and package stress, and the second-order nonlinearity.
+- **Frequency tuning:** the same comb's bias voltage gives the negative electrostatic spring of §6.2, which can trim the sense frequency or apply force feedback (§6.4).
+- **Some designs use asymmetric gaps** (one narrow, one wide) so each rotor finger couples mainly to one stator.
+
+#### Combs and the IPG
+
+The IPG's sense motion is **out of plane**, which ordinary combs can't sense. The usual choices are:
+- **Parallel plates under the mass:** the gap is the sacrificial layer, as in §6.1. This is the assumption in this document.
+- **Vertical ("staggered") combs:** rotor and stator fingers are fabricated at different heights, so out-of-plane motion changes their vertical overlap. This is an area-varying comb turned on its side.
+
+The IPG's *drive* is still a normal in-plane comb, and that creates an IPG-specific hazard: **comb levitation**.
+- The substrate under the fingers is usually at a different potential from the rotor, so the fringing field above and below the fingers is unbalanced.
+- This produces a small **out-of-plane force** that goes as each comb's voltage squared, like the drive force itself.
+- With a single-sided drive ($V_{DC} + v_a\sin\omega t$), that force has a component at the drive frequency, ∝ $2V_{DC}v_a$. In a perfectly balanced push-pull drive, the drive-frequency parts of the two combs cancel. What's left comes from **mismatch between the two combs** (gaps, overlap, substrate potential), which fabrication never makes zero.
+- For an IPG, out of plane is the **sense** direction. A force synchronous with the drive therefore lands directly on the sense mode.
+- At resonance the drive voltage is in phase with the drive *velocity*, the same phase as the Coriolis force. So levitation shows up as **bias** rather than quadrature.
+- Mitigations: a ground plane under the combs held at rotor potential, symmetric electrode layouts, and anti-phase (tuning-fork) masses whose levitation forces cancel in the differential readout.
+
+The OPG has an in-plane counterpart. If fabrication leaves a rotor finger slightly off-centre between its stators, the drive comb also pushes sideways, along the OPG's OA, with a force proportional to the gap asymmetry. That's another drive-synchronous error force on the sense mode.
+
+#### Practical limits of combs
+
+- **Side instability:** across the fingers, a centred rotor finger is in an unstable equilibrium. The comb adds a *negative* transverse stiffness:
+
+```math
+k_{e,\perp} = -\frac{2N\varepsilon_0 h L_{\text{ov}} V^2}{g^3}
+```
+
+  That's ≈ −13 N/m at 20 µm overlap and 10 V, and −20 N/m at the 30 µm full-stroke overlap. The suspension's transverse stiffness must exceed this by a wide margin. That's why drive suspensions are folded beams, soft along the drive and stiff across it. It sets the maximum voltage and stroke.
+- **Gap and aspect ratio:** force and sensitivity favour small gaps and tall fingers. The deep-etch process limits the aspect ratio (h/g ≈ 15 here), and gap variation across the wafer is a main source of chip-to-chip spread.
+- **Charging:** charge trapped on oxide surfaces shifts the effective voltage, so force and electrostatic stiffness drift slowly. That's one source of long-term bias and scale-factor drift.
+- **Damping:** area-varying combs mostly see slide-film damping (gentle). Gap-varying sense combs see squeeze-film between fingers, another reason for a good vacuum.
+
 ---
 
 ## 3. The Coriolis effect, from first principles
@@ -260,6 +375,8 @@ Mode-matching with Q = 10 000 multiplies these displacements by 200.
 
 ### 6.1 Capacitive pickoff: two electrode geometries
 
+(The comb geometries are covered in detail in [§2.7](#27-the-combs-how-the-mass-is-pushed-and-watched). This is the short version.)
+
 **Area-varying (lateral comb).** Fingers slide past each other:
 
 ```math
@@ -360,6 +477,9 @@ Each error in the noise-test guide and in the roadmap has a mechanical or electr
 | **Scale factor** | $x_d$ (AGC accuracy), $\Delta\omega$ or Q, readout gain | §6.4 | SF temperature coefficient, nonlinearity |
 | **g-sensitivity** | Gravity/acceleration changes the gaps (IPG sense gap directly, §4), so $k_e$, so $\omega_s$, phase and quadrature; mismatch in tuning-fork masses | Proportional to $f$, in °/h/g | Bias that depends on orientation, so test in more than one orientation |
 | **Vibration rectification** | Nonlinear (∝ y²) electrostatic and mechanical terms turn vibration near $f_d$ or $\Delta f$ into DC | Proportional to vibration² | Bias shift under vibration |
+| **Comb levitation (IPG)** | Unbalanced fringing field under the drive comb gives an out-of-plane force at the drive frequency (single-sided drive, or push-pull mismatch), along the IPG's sense direction | in phase with drive velocity | **Bias** (same phase as Coriolis); §2.7 |
+| **Comb gap asymmetry (OPG)** | Off-centre drive fingers push sideways along the OPG's OA | ∝ gap asymmetry × drive force | Bias; §2.7 |
+| **Drive feedthrough** | Drive voltage couples into pickoff electrodes through stray capacitance | $\omega C_{\text{par}} v_a$, comparable to the motional current | Phase error in the drive reference, which leaks quadrature into rate |
 | **Beat tones between chips** | Two chips of the same design (the X/Y IPGs) with drive frequencies $f_X \ne f_Y$ coupled through the PCB or supply | Tone at $\lvert f_X - f_Y\rvert$ | Spectral line in the PSD, ripples in the ADEV |
 | **Cross-axis** | IA tilt (§7) | ε in % | Rate on one axis appears on another |
 
@@ -375,6 +495,8 @@ Each error in the noise-test guide and in the roadmap has a mechanical or electr
 | Sense electrodes | parallel plates under the mass (gap = sacrificial layer) | lateral combs or lateral parallel plates |
 | Sense-mode stiffness set by | layer **thickness** $h^3$ (or torsion-bar dimensions) | lithographic **width** $w^3$, same as the drive |
 | Chip-to-chip frequency split | varies (independent $w$ and $h$), so needs electrostatic trimming | tracks (common $w$), so more stable |
+| Combs | in-plane drive comb; out-of-plane sense by plates or vertical (staggered) combs | in-plane drive comb; gap-varying differential sense comb |
+| Comb-specific error | **levitation**: out-of-plane drive-synchronous force lands on the sense mode | finger-gap asymmetry pushes along the sense direction |
 | Gravity on a level board | along the **sense** direction: static sag, gap change | along IA, perpendicular to both working motions |
 | Air damping of sense | squeeze-film (stronger) | slide-film (weaker) |
 | Why it exists in this IMU | measures X and Y with chips lying flat (Y = X rotated 90°) | measures Z without standing an IPG chip on its edge |

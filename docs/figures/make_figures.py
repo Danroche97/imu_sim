@@ -99,3 +99,57 @@ ax.tick_params(colors=TXT2)
 ax.legend(frameon=False, labelcolor=TXT)
 fig.savefig(OUT / "sense_response.png", dpi=150)
 print("wrote", OUT / "gyro_axes.png", OUT / "sense_response.png")
+
+# --- comb drive / comb sense schematic (top view)
+STATOR, ROTOR, SP, SM = "#8c8c8c", "#cfe3f7", "#f9c9a8", "#bfe9dc"
+
+
+def rect(ax, x, y, w, h, fc, ec="#555555"):
+    ax.add_patch(plt.Rectangle((x, y), w, h, fc=fc, ec=ec, lw=0.8))
+
+
+def dim(ax, x0, y0, x1, y1, label, off=(0, 0), ha="center"):
+    ax.annotate("", xy=(x1, y1), xytext=(x0, y0), arrowprops=dict(arrowstyle="<|-|>", color=TXT, lw=1, mutation_scale=8))
+    ax.text((x0 + x1) / 2 + off[0], (y0 + y1) / 2 + off[1], label, color=TXT, fontsize=9, ha=ha, va="center")
+
+
+fig, (a1, a2) = plt.subplots(1, 2, figsize=(12, 5.6), constrained_layout=True)
+# (a) area-varying comb drive
+rect(a1, 0, -1, 1, 16, STATOR); a1.text(0.5, 15.6, "stator\n(anchored)", ha="center", fontsize=9, color=TXT)
+rect(a1, 11, -1, 1, 16, ROTOR); a1.text(11.5, 15.6, "rotor\n(proof mass)", ha="center", fontsize=9, color=TXT)
+for y in (0, 4, 8, 12):
+    rect(a1, 1, y, 6.5, 1, STATOR)
+for y in (2, 6, 10):
+    rect(a1, 4, y, 7, 1, ROTOR)
+dim(a1, 8.3, 1.0, 8.3, 2.0, "g", off=(0.5, 0))
+for xv in (4, 7.5):
+    a1.plot([xv, xv], [-0.2, -1.6], color=TXT2, lw=0.8, ls=":")
+dim(a1, 4, -1.3, 7.5, -1.3, "overlap L₀", off=(0, -0.7))
+a1.annotate("", xy=(14.6, 7), xytext=(12.6, 7), arrowprops=dict(arrowstyle="<|-|>", color=C_DA, lw=2.4, mutation_scale=14))
+a1.text(12.6, 8.2, "drive motion x\n(along fingers)", color=TXT, fontsize=9, ha="left", va="bottom")
+a1.text(-0.5, -3.4, "Area-varying: x changes the overlap, so C ∝ (L₀ + x) is linear and the force is constant.\n"
+        "Thickness h runs into the page. Used for the DRIVE in both IPG and OPG.", fontsize=9, color=TXT2, va="top")
+a1.set_title("(a) Comb drive (area-varying, longitudinal)", loc="left", fontsize=11, color=TXT)
+a1.set_xlim(-1, 17.5); a1.set_ylim(-7, 20); a1.set_aspect("equal"); a1.axis("off")
+
+# (b) gap-varying differential sense comb
+rect(a2, 11, -1, 1, 19, ROTOR); a2.text(11.5, 18.5, "rotor\n(sense frame)", ha="center", fontsize=9, color=TXT)
+for k, y0 in enumerate((0, 6, 12)):
+    rect(a2, 1, y0, 7.5, 0.9, SM)            # S- below
+    rect(a2, 3, y0 + 1.9, 8, 0.9, ROTOR)      # rotor finger
+    rect(a2, 1, y0 + 3.8, 7.5, 0.9, SP)       # S+ above
+    rect(a2, 0, y0, 1, 0.9, SM); rect(a2, 0, y0 + 3.8, 1, 0.9, SP)
+dim(a2, 9.3, 12.9, 9.3, 13.9, "g", off=(0.5, 0))
+dim(a2, 9.3, 14.8, 9.3, 15.8, "g", off=(0.5, 0))
+a2.annotate("", xy=(13.6, 10.0), xytext=(13.6, 6.0), arrowprops=dict(arrowstyle="<|-|>", color=C_OA, lw=2.4, mutation_scale=14))
+a2.text(14.0, 8.0, "sense\nmotion y\n(across\nfingers)", color=TXT, fontsize=9, va="center")
+a2.text(-0.5, -3.4, "Gap-varying: y closes the gap to S+ and opens it to S−, so\n"
+        "ΔC = C₊ − C₋ ≈ 2NεhL·y/g². S+ and S− fingers are anchored separately and wired\n"
+        "to two electrodes. Used for the OPG's in-plane SENSE.", fontsize=9, color=TXT2, va="top")
+a2.set_title("(b) Differential sense comb (gap-varying, transverse)", loc="left", fontsize=11, color=TXT)
+a2.set_xlim(-1, 17); a2.set_ylim(-7, 20); a2.set_aspect("equal"); a2.axis("off")
+handles = [plt.Rectangle((0, 0), 1, 1, fc=c, ec="#555555") for c in (STATOR, ROTOR, SP, SM)]
+fig.legend(handles, ["fixed stator", "moving rotor", "stator S+", "stator S−"], loc="lower center", ncol=4,
+           frameon=False, fontsize=9, labelcolor=TXT)
+fig.savefig(OUT / "combs.png", dpi=150)
+print("wrote", OUT / "combs.png")
