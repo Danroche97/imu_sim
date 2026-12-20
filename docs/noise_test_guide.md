@@ -354,12 +354,17 @@ Because humps and ripples aren't straight lines, they're easy to misread as bias
 
 ## 7. MEMS specifics: a gyro triad of 2 IPGs + 1 OPG
 
-The simulated IMU's gyro triad is **two in-plane gyros (IPG) and one out-of-plane gyro (OPG)**. This is the usual architecture for a single-die or single-board MEMS IMU.
+The simulated IMU's gyro triad is **two in-plane gyros (IPG) and one out-of-plane gyro (OPG)**, built as **three separate single-axis chips mounted flat on one board**:
 
-| Element | Sense axis | IMU axis here | Other names |
-|---|---|---|---|
-| IPG | in the die plane | X, Y | x/y-axis gyro, pitch/roll gyro, lateral-axis gyro |
-| OPG | normal to the die | Z | z-axis gyro, yaw gyro |
+| Element | Sense axis | IMU axis here | Design | Other names |
+|---|---|---|---|---|
+| IPG #1 | in the chip plane | X | IPG design, drive in-plane / sense out-of-plane | x/y-axis gyro, pitch/roll gyro, lateral-axis gyro |
+| IPG #2 | in the chip plane | Y | same IPG design, separate chip, rotated 90° on the board | same as IPG #1 |
+| OPG | normal to the chip | Z | separate OPG design, drive and sense both in-plane | z-axis gyro, yaw gyro |
+
+**Why a separate OPG design?** An IPG senses about an axis in its own chip plane. Getting the third (Z) axis from a third IPG would mean standing that chip on its edge, perpendicular to the board. That is hard to assemble, hard to align, adds height, and makes the vertical chip mechanically different from the flat ones. A dedicated OPG design lets all three chips lie flat. The cost is that the triad now contains **two different gyro designs**, which the test has to treat separately.
+
+**Why separate chips matter:** the IPGs share no silicon, drive loop or die temperature. Their noise should be **statistically independent**, and each has its own temperature reading. Anything correlated between them must come from the board (shared supply, clock, ADC, or mechanical coupling through the PCB), not from the gyros themselves.
 
 > **Naming caution.** The table above classifies by **sense axis**, which is the convention used here and in `scenarios/noise_test_6h.json`. Some authors classify by the direction the *proof mass moves* instead. Under that convention a z-axis gyro, whose drive and sense motions are both in the plane, is called "in-plane". Always state which convention a report uses.
 
@@ -370,7 +375,7 @@ A MEMS Coriolis vibratory gyro (IEEE 1431 calls it a CVG) works like this:
 - A rotation $\boldsymbol\Omega$ produces the Coriolis force $\mathbf F_c = -2m\,\boldsymbol\Omega\times\mathbf v$.
 - This excites a second, *sense* mode, whose amplitude is proportional to the rate.
 
-With the drive in the die plane:
+In both of these designs the proof mass is driven in the chip plane:
 - **OPG** (Ω along z, drive along x): $\hat z\times\hat x = \hat y$. The Coriolis force is **in-plane**, so drive and sense are both lateral motions, set by lithography and read by comb or lateral-gap electrodes.
 - **IPG** (Ω along x, drive along y): $\hat x\times\hat y = \hat z$. The Coriolis force is **out of plane**, so the sense mode moves vertically, read by parallel-plate electrodes under the mass.
 
@@ -394,27 +399,33 @@ The design levers are therefore **larger mass, larger drive amplitude, higher fr
 
 ### 7.2 What this changes in the noise test
 
-1. **Report per element, grouped by type.** The two IPGs are normally the same design rotated 90°.
-   - X and Y should agree to within process variation. A large X/Y difference points to a defect, a layout or package-stress asymmetry, or a test problem.
+1. **Report per element, grouped by type.** The two IPGs are the same design but independently built chips.
+   - X and Y should agree to within **chip-to-chip process variation**: comparable, but not identical. A large X/Y difference points to a bad chip, a mounting or package-stress asymmetry, or a test problem.
+   - Two chips is a very small sample of that design. Testing several boards is what turns "X and Y agree" into a spec for the IPG design.
    - The OPG is a different design and gets its own numbers.
    - In this scenario, X/Y are similar (ARW 0.14/0.15 °/√h, floor 0.8/1.0 °/h), and Z differs (0.17 °/√h, 1.2 °/h).
 2. **Orientation matters more for MEMS than for optical gyros.** With the die level, gravity lies along the OPG sense axis and loads the IPGs' out-of-plane modes.
    - g-sensitivity, stress and spring softening can shift both bias *and* noise.
    - Best practice: run the noise test in at least two orientations (die level and die vertical), then compare per element.
 3. **Look for tones in the PSD.** Each element has its own drive resonance, typically in the kHz–tens-of-kHz range.
-   - Mechanical or electrical crosstalk between elements with close drive frequencies (likely for the IPG pair, which share a design) can produce **beat tones at $|f_i - f_j|$**.
+   - The two IPG chips share a design, so their drive frequencies are **close but not equal** (process variation). Coupling through the PCB or a shared supply can then produce **beat tones at $|f_X - f_Y|$**, which may land at a few Hz to a few hundred Hz, right in the output band. This is the most likely cross-chip interaction in this architecture.
+   - The OPG's drive frequency differs by design, so its beat products with the IPGs usually fall higher in frequency.
    - Drive-related signals can also **alias** into the 0–500 Hz band.
    - A tone shows up as a sharp line in `psd.png` and as decaying ripples in the ADEV ([§6.6](#66-correlated-noise-first-order-gauss-markov-and-sinusoids)), where it can be misread as bias instability.
-4. **Check cross-axis correlation.** If the IPGs share a die, a drive loop or a reference, part of their noise can be **common-mode**.
-   - Compute the coherence or cross-ADEV between X and Y residuals.
+4. **Verify the axes are independent.** With separate chips the expected answer is "no correlation", but it's worth proving, because board-level coupling (shared regulator, clock, ADC reference, PCB vibration) can create **common-mode** noise.
+   - Compute the coherence or cross-ADEV between gyro residuals, especially X vs. Y.
    - Correlated noise doesn't average out across axes, and a navigation filter that assumes independent axes will be over-confident.
-5. **Log temperature for each element.** `imu_hk.bin` carries one temperature per gyro (`temp_gyro[0..2]` = X, Y, Z). Thermal coupling can differ by element, and later thermal scenarios will exploit that.
+5. **Expect independent misalignment per chip.** Each chip's sense axis is set by its own placement on the board. In-plane rotation comes from pick-and-place; tilt comes from solder and die-attach. Lithography doesn't tie X and Y together as it would on a shared die. This doesn't affect the noise numbers, but it matters for the multi-position test.
+6. **Log temperature for each element.** `imu_hk.bin` carries one temperature per gyro chip (`temp_gyro[0..2]` = X, Y, Z). Separate chips heat and cool independently, and the two designs may differ in thermal sensitivity, so later thermal scenarios will exploit this.
 
-**Simulated today:** the IPG/OPG labels and the per-element noise parameters (this scenario).
+**Simulated today:**
+- the IPG/OPG labels
+- independent noise for each chip, with per-chip parameters
+- a separate temperature for each chip
 
 **Not yet simulated** (natural next scenarios):
-- drive-frequency beat tones
-- correlated IPG noise
+- IPG X/Y drive-frequency beat tones
+- board-level common-mode noise
 - orientation-dependent g-sensitivity
 - quadrature leakage
 

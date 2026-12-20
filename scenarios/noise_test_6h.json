@@ -28,11 +28,11 @@
   },
 
   "gyro": {
-    "technology": "MEMS Coriolis vibratory gyro (CVG)",
+    "technology": "MEMS Coriolis vibratory gyro (CVG): three separate single-axis chips mounted flat on one board; noise independent per chip",
     "elements": [
-      {"axis": "X", "type": "IPG", "note": "in-plane gyro: sense axis in the die plane"},
-      {"axis": "Y", "type": "IPG", "note": "in-plane gyro: same design as X, rotated 90 deg in the die plane"},
-      {"axis": "Z", "type": "OPG", "note": "out-of-plane gyro: sense axis normal to the die (yaw)"}
+      {"axis": "X", "type": "IPG", "design": "IPG", "chip": "G1", "note": "in-plane gyro: sense axis in chip plane; drive in-plane, sense out-of-plane"},
+      {"axis": "Y", "type": "IPG", "design": "IPG", "chip": "G2", "note": "same IPG design as X, separate chip, rotated 90 deg on the board"},
+      {"axis": "Z", "type": "OPG", "design": "OPG", "chip": "G3", "note": "out-of-plane gyro: separate design so all chips mount flat; drive and sense in-plane"}
     ],
     "arw_deg_per_rt_hr":        [0.14, 0.15, 0.17],
     "bias_inst_deg_per_hr":     [0.8, 1.0, 1.2],

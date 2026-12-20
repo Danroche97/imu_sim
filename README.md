@@ -62,7 +62,7 @@ The analyst knows only the *nominal* `C_PB`. Estimating the true matrix is part 
 
 ## Scenario 1: `noise_test_6h` (results)
 Test setup:
-- The IMU is a MEMS unit. Its gyro triad is two in-plane gyros (X, Y: sense axis in the die plane) and one out-of-plane gyro (Z: sense axis normal to the die). The report labels each axis with its type.
+- The IMU is a MEMS unit. Its gyro triad is three separate single-axis chips, all mounted flat: two in-plane gyros of the same design (X, Y: sense axis in the chip plane, one chip rotated 90°) and one out-of-plane gyro of a separate design (Z: sense axis normal to the chip). Each chip has independent noise and its own temperature reading. The report labels each axis with its type.
 - The table is parked at outer 0°, inner 0° for 6 h.
 - The chamber is at 25 °C with ±0.05 °C cycling. The IMU dies warm by about 8 °C during the first hour.
 - Active errors: white noise, bias instability, rate random walk and turn-on bias only. All other error terms are present in the scenario but set to 0.
