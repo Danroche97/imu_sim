@@ -2,7 +2,7 @@
 
 This guide explains the first test in this project. It covers what a static noise test measures, how to run it, the math behind the Allan variance and each noise term, the units used, and the different names people use for the same quantities.
 
-Each section explains *why* a formula is what it is, not just what it is. References are at the end ([§12](#12-references)).
+Each section explains *why* a formula is what it is, not just what it is. References are at the end ([§13](#13-references)).
 
 ---
 
@@ -29,7 +29,7 @@ The static noise test is designed to see **only the stochastic part**. Hold the 
 - scale factor and misalignment: there's no rate or g change to scale
 - turn-on-to-turn-on bias repeatability: that needs multiple power cycles
 - temperature sensitivity: the temperature is deliberately held still
-- the *absolute* bias: in one position, bias can't be separated from the input and from mounting misalignment (see [§9](#9-what-the-test-tells-you-about-bias-and-what-it-doesnt))
+- the *absolute* bias: in one position, bias can't be separated from the input and from mounting misalignment (see [§10](#10-what-the-test-tells-you-about-bias-and-what-it-doesnt))
 
 ---
 
@@ -48,14 +48,14 @@ Steps follow the spirit of IEEE 952 / 1293 / 1554. Each one says why.
 | 7 | **Also log context:** supply voltage, ambient temperature, table encoder angles. | Correlating them against residuals tells you whether a feature in the Allan plot comes from the sensor or from the lab. |
 | 8 | **Repeat** across power cycles and, ideally, across several units. | One run is one realization of a random process. Specs come from distributions over runs and units. |
 
-**Analysis pipeline** (`analysis/noise_report.py`):
-1. Check that `seq` is continuous; the report refuses to run on gaps.
-2. Trim the warm-up if the sensor is temperature-sensitive (`--start-s`). The simulated sensor isn't yet, so the default analyzes everything.
-3. Transform the table truth to the IMU frame, giving Earth rate and gravity on each axis.
-4. Subtract it, then remove the mean.
-5. Compute the overlapping Allan deviation and the PSD per axis.
-6. Fit the noise terms.
-7. Report each estimate with its τ range and confidence.
+**Analysis pipeline** (`analysis/noise_report.py`; outputs explained in [§8](#8-the-analysis-outputs-and-how-to-read-them)):
+1. Run the health and sanity checks on the whole record (`health.png`). The report stops if samples are missing.
+2. Plot the raw rates with a triangular moving average (`raw_rates.png`).
+3. Trim the warm-up if the sensor is temperature-sensitive (`--start-s`). The health check suggests a value. The simulated sensor isn't temperature-sensitive yet, so the default analyzes everything.
+4. Transform the table truth to the IMU frame, giving Earth rate and gravity on each axis.
+5. Subtract it, then remove the mean.
+6. Compute the PSD (`psd.png`) and the overlapping Allan deviation (`adev.png`) per axis.
+7. Fit the noise terms, and report each estimate with its τ range and confidence (`report.txt`).
 
 ---
 
@@ -431,7 +431,76 @@ The design levers are therefore **larger mass, larger drive amplitude, higher fr
 - orientation-dependent g-sensitivity
 - quadrature leakage
 
-## 8. Fitting: graphical vs. least squares
+
+## 8. The analysis outputs and how to read them
+
+The report produces four figures and a text summary. Read them in this order: each one only means something once the one before it looks right.
+
+### 8.1 `health.png`: is the data trustworthy?
+
+These are the checks usually run on an IMU **downlink frame** (the packet a real IMU streams: counter, timestamp, status word, gyro, accel, temperatures, supply) before any performance number is computed. Each has a PASS/WARN line in `report.txt`.
+
+| Panel / check | What it catches | Why it matters for the noise test |
+|---|---|---|
+| **Sample interval Δt and sequence counter** | dropped samples, duplicates, counter resets, timing jitter | Allan variance integrates the record. One missing sample shifts every later angle (§5.2). The report stops on a gap. |
+| **Status flags** (IMU status word; table in-position) | built-in-test faults, saturation, the table not where it should be | Data from a faulted sensor or a moving table isn't noise data. |
+| **Temperatures** (each gyro and accel die, board, chamber, lab) | warm-up, chamber cycling, a door opened | Temperature changes create slow bias changes that look like random walk or rate ramp. |
+| **Temperature rate dT/dt** with a stability limit | when the IMU reached thermal equilibrium | Gives the warm-up trim (`--start-s`). The limit (0.05 °C/min here) is an example; use your procedure's value. |
+| **Supply voltage** | regulator drift, brown-outs, ripple | Many MEMS biases are supply-sensitive. |
+| **\|f\| − g** | gross accelerometer error, wrong units, wrong axis sign | The *magnitude* of specific force doesn't depend on mounting. A static IMU must read local g, so this checks the accelerometers before any frame math. The residual is about the bias and scale error along the gravity direction. |
+| **\|ω\| vs. Earth rate** | gross gyro error, units (deg vs. rad, s vs. h) | A static gyro triad must read about 15 °/h. With MEMS biases of ~10 °/h the match is rough, but a units error would be off by orders of magnitude. |
+| **Table position − command** | table not settled, encoder fault | The truth used for the transform is only as good as this. |
+| **Stuck / saturated samples** | a frozen output, or clipping at full scale | A stuck channel produces a beautifully low but meaningless Allan curve. A few repeats are normal for float32 near 1 g, whose resolution there is about 1 µm/s². |
+
+### 8.2 `raw_rates.png`: what does the signal actually look like?
+
+For each of the six channels there are three panels:
+1. **Full record:** the raw 1 kHz output drawn as a *min–max envelope per screen pixel*, with a **triangular moving average** (TMA) on top. Drawing 21.6 million points directly would hide the extremes, and decimating would alias. The envelope is faithful.
+2. **TMA only, zoomed:** the slow behaviour hidden under the noise (bias wander, warm-up, steps).
+3. **A few seconds of raw samples:** what one sample really looks like, at full rate.
+
+**Why a triangular moving average?** A TMA of span T is a **boxcar of span T/2 applied twice**. In frequency terms its response is the boxcar's squared:
+
+```math
+H_{\text{box}}(f) = \frac{\sin(\pi f T_b)}{\pi f T_b}
+\qquad\Rightarrow\qquad
+H_{\text{tri}}(f) = \left(\frac{\sin(\pi f T/2)}{\pi f T/2}\right)^2
+```
+
+Squaring has two effects:
+- **Better rejection.** The first sidelobe drops from −13.3 dB (boxcar) to −26.5 dB, and the response is never negative. A boxcar lets through, and *sign-inverts*, noise just above its cut-off, which shows up as spiky, ringing averages. The triangle doesn't.
+- **Smoother weighting.** Recent samples count most and the weight tapers to zero at the edges, so a single spike entering or leaving the window doesn't make the average jump.
+
+**The price:** for the same total span T, the TMA's effective noise bandwidth is wider than a boxcar's. Its residual white noise is about $\sigma_{\text{raw}}\sqrt{4/(3 T f_s)}$ rather than $\sigma_{\text{raw}}/\sqrt{T f_s}$, i.e. about 15 % more.
+
+The TMA is **centred** (non-causal). That's fine for post-processing, but it's not what a real-time filter could do.
+
+**Reading it here:**
+- **Gyros:** raw σ ≈ 270–320 °/h per sample. That's N·√f_s, the white noise seen at 1 kHz.
+- **60 s TMA:** about 3 °/h. Visible as the slow wander of flicker and random walk, plus the offsets: Earth-rate components and bias.
+- **Accel Z** sits near 1000 mg (1 g), with its residual wander in the tens of µg.
+
+### 8.3 `psd.png`: where in frequency is the noise?
+
+**Method:**
+- Welch's method with Hann windows, 50 % overlap and ~1000 s segments. Long segments resolve the 1/f and random-walk region down to ~1 mHz.
+- The result is **averaged into log-spaced bins** for display, which keeps the level but removes the visual noise at high frequency.
+- The ASD is **one-sided**, so the white level is √2·N (§3.3).
+- The dashed lines are the truth model, $\sqrt{2\,[N^2 + B^2/(2\pi f) + K^2/(2\pi f)^2]}$.
+
+**What the shapes mean:**
+- **Flat** ↔ white noise (Allan slope −½)
+- **Rising as 1/√f** ↔ flicker (Allan floor)
+- **Rising as 1/f** ↔ random walk (Allan slope +½)
+- **A sharp line** ↔ a sinusoid, which the Allan plot can only show as ripples. The PSD is the main place to find drive-frequency beat tones between the two IPG chips (§7.2).
+
+**The PSD and the Allan deviation are the same information weighted differently.** The PSD separates *frequencies*; the ADEV separates *averaging times*. Use both.
+
+### 8.4 `adev.png` and `report.txt`
+
+The overlapping Allan deviation with the truth model (§5–§6), and the fitted N, B, K with errors against the answer key (§9). `report.txt` starts with the health summary, so a reader sees whether the data was trustworthy before reading any performance number.
+
+## 9. Fitting: graphical vs. least squares
 
 **Graphical method (IEEE 952 Annex C):** draw tangent lines of slope −½, 0, +½ on the log-log plot and read the values at τ = 1, the minimum, and τ = 3. Simple and transparent. Every engineer should do it by eye at least once.
 
@@ -454,7 +523,7 @@ All are covered in NIST SP 1065.
 
 ---
 
-## 9. What the test tells you about bias, and what it doesn't
+## 10. What the test tells you about bias, and what it doesn't
 
 `noise_report.py` also prints "bias = mean(output) − expected(truth)". In this dataset it's off by a lot on the horizontal accelerometer axes:
 
@@ -472,7 +541,7 @@ So report the noise test's mean as "mean residual over this run, in this orienta
 
 ---
 
-## 10. Best-practice checklist
+## 11. Best-practice checklist
 
 - [ ] Rigid mount, isolated from vibration; orientation recorded
 - [ ] Temperature of every sensor, the board and the air logged; warm-up excluded from the analysis
@@ -487,7 +556,7 @@ So report the noise test's mean as "mean residual over this run, in this orienta
 
 ---
 
-## 11. How this maps onto the repository
+## 12. How this maps onto the repository
 
 | Concept | Where |
 |---|---|
@@ -497,11 +566,14 @@ So report the noise test's mean as "mean residual over this run, in this orienta
 | Datasheet units → SI | `imusim/generate.py::gyro_params / accel_params` |
 | Overlapping ADEV via cumulative sum | `analysis/allan.py::oadev` |
 | NNLS fit of N, B, K | `analysis/allan.py::fit_noise` |
+| Downlink-frame health and sanity checks | `analysis/health.py` |
+| Triangular moving average, log-binned Welch PSD | `analysis/filters.py` |
+| Raw-rate, PSD, ADEV figures | `analysis/plots.py` |
 | Statistical self-tests (N, 0.664 B, K) | `tests/test_models.py` |
 
 ---
 
-## 12. References
+## 13. References
 
 **IEEE standards** (paywalled; most universities and employers have IEEE Xplore access):
 - **IEEE Std 952-2020**, *Standard for Specifying and Testing Single-Axis Interferometric Fiber Optic Gyros*. The canonical Allan-variance treatment for gyros (annex on Allan variance noise analysis): <https://standards.ieee.org/ieee/952/7496/>

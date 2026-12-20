@@ -11,7 +11,7 @@ Errors are added through a scenario JSON file, one term at a time. The first sce
 ```
 pip install -r requirements.txt
 python -m imusim.generate scenarios/noise_test_6h.json -o data/noise_test_6h   # ~1 min, ~1 GB
-python -m analysis.noise_report data/noise_test_6h                              # ~1.5 min -> report.txt, adev/psd/overview.png
+python -m analysis.noise_report data/noise_test_6h                              # ~2 min -> report.txt, health/raw_rates/psd/adev.png
 python -m pytest -q tests
 ```
 
@@ -24,7 +24,9 @@ python -m pytest -q tests
 | `imusim/thermal.py` | Chamber temperature plus IMU self-heating warm-up for each sensor die |
 | `imusim/generate.py` | Turns a scenario into the dataset |
 | `analysis/allan.py` | Overlapping Allan deviation and IEEE-952 N/B/K fit |
-| `analysis/noise_report.py` | Truth→IMU transform, bias, ADEV, plots, scoring against the answer key |
+| `analysis/noise_report.py` | Runs the whole analysis: health checks, raw rates, PSD, ADEV, N/B/K fit, scoring against the answer key |
+| `analysis/health.py` | Downlink-frame sanity checks (counters, timing, status, temperatures, supply, \|f\| = g, \|ω\| ≈ Earth rate, table) |
+| `analysis/plots.py`, `analysis/filters.py` | Raw-rate/TMA, PSD and ADEV plots; triangular moving average, log-binned Welch PSD |
 | `scenarios/*.json` | Test definitions |
 | `docs/noise_test_guide.md` | **Start here:** the noise-test procedure, Allan variance math, units, naming conventions, MEMS IPG/OPG notes, references |
 | `docs/mems_gyro_primer.md` | How the MEMS gyros work: input/drive/output axes, the proof mass, equations of motion, readout, error sources, IPG vs. OPG |
