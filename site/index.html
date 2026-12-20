@@ -5,34 +5,31 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>IMU Noise Lab</title>
 <meta name="description" content="Demonstration of a 6-hour static noise test of a simulated MEMS IMU: health checks, raw rates, PSD, Allan deviation and noise parameters.">
-<meta name="theme-color" content="#1d4f91">
+<meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="IMU Noise Lab">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="IMU Lab">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="vendor/uplot/uPlot.min.css">
 <link rel="stylesheet" href="app.css">
 </head>
-<body>
-<header class="topbar">
-  <span class="brand"><img src="icons/icon-192.png" alt="" width="28" height="28"> IMU Noise Lab</span>
-  <span class="badge">Simulated data</span>
+<body class="app">
+<header class="appbar">
+  <h1 id="title">IMU Noise Lab</h1>
+  <span class="badge" title="All data in this app is simulated">SIMULATED</span>
 </header>
-<nav class="tabs" role="tablist">
-  <a href="#overview" data-tab="overview">Overview</a>
-  <a href="#health" data-tab="health">Health</a>
-  <a href="#signals" data-tab="signals">Signals</a>
-  <a href="#spectrum" data-tab="spectrum">Spectrum</a>
-  <a href="#allan" data-tab="allan">Allan</a>
-  <a href="#results" data-tab="results">Results</a>
-  <a href="#learn" data-tab="learn">Learn</a>
+<main id="app"><div class="loading"><div class="spinner"></div>Loading results…</div></main>
+<nav class="tabbar" aria-label="Sections">
+  <a href="#home" data-tab="home"><svg viewBox="0 0 24 24"><path d="M3.5 10.5 12 4l8.5 6.5V20a1 1 0 0 1-1 1H15v-6H9v6H4.5a1 1 0 0 1-1-1z"/></svg><span>Home</span></a>
+  <a href="#health" data-tab="health"><svg viewBox="0 0 24 24"><path d="M2.5 12.5h4l2.2-5.5 4.4 11 2.4-5.5h6"/></svg><span>Health</span></a>
+  <a href="#signals" data-tab="signals"><svg viewBox="0 0 24 24"><path d="M2 12c1.7-6 3.3-6 5 0s3.3 6 5 0 3.3-6 5 0 3.3 6 5 0"/></svg><span>Signals</span></a>
+  <a href="#noise" data-tab="noise"><svg viewBox="0 0 24 24"><path d="M4 3.5V20h16.5"/><path d="M7 6c1.5 6 3.5 9 6.5 9 2.5 0 4-1.5 5.5-4"/></svg><span>Noise</span></a>
+  <a href="#learn" data-tab="learn"><svg viewBox="0 0 24 24"><path d="M5 19V5.5A2.5 2.5 0 0 1 7.5 3H19v14H7.5A2.5 2.5 0 0 0 5 19.5 2.5 2.5 0 0 0 7.5 22H19v-5"/></svg><span>Learn</span></a>
 </nav>
-<main id="app"><p class="loading">Loading results…</p></main>
-<footer class="foot">A demonstration built from simulated data. No real sensor was measured.
-  Source &amp; method: <a href="https://github.com/Danroche97/imu_sim">github.com/Danroche97/imu_sim</a></footer>
 <script src="vendor/uplot/uPlot.iife.min.js"></script>
 <script src="app.js"></script>
 </body>

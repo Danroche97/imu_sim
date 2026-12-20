@@ -175,7 +175,7 @@ LEARN_TEMPLATE = """<!DOCTYPE html>
 <link rel="stylesheet" href="../app.css">
 </head>
 <body class="doc">
-<header class="topbar"><a class="back" href="../index.html#learn">← IMU Noise Lab</a><span class="topbar-title">{title}</span></header>
+<header class="topbar"><a class="back" href="../index.html#learn">‹ Learn</a><span class="topbar-title">{title}</span></header>
 <main class="prose">
 {body}
 </main>
