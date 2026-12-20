@@ -6,6 +6,8 @@ This project simulates IMU lab tests and analyzes the results:
 - **per-sensor temperatures** and housekeeping data (10 Hz)
 - an **answer key** that holds every injected error, so an analysis can be scored against it
 
+**Demo app:** https://danroche97.github.io/imu_sim/ is a static viewer for the noise-test results and guides. It installs to a phone's Home Screen and works offline. It's built from `site/` by `python tools/build_site.py data/noise_test_6h` (needs `npm install` in `tools/` for KaTeX) and deployed by `.github/workflows/pages.yml`.
+
 Errors are added through a scenario JSON file, one term at a time. The first scenario is a 6-hour static noise test.
 
 ```
@@ -30,6 +32,7 @@ python -m pytest -q tests
 | `scenarios/*.json` | Test definitions |
 | `docs/noise_test_guide.md` | **Start here:** the noise-test procedure, Allan variance math, units, naming conventions, MEMS IPG/OPG notes, references |
 | `docs/mems_gyro_primer.md` | How the MEMS gyros work: input/drive/output axes, the proof mass, equations of motion, readout, error sources, IPG vs. OPG |
+| `site/`, `tools/build_site.py` | Demo PWA (uPlot charts, offline service worker); the builder exports `results.json`, renders the guides to HTML with KaTeX, and makes the icons |
 | `docs/cots_imu.md` | Notes on building a real IMU from COTS parts to check this analysis against |
 
 ## Dataset contents (`data/<scenario>/`)

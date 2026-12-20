@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>IMU Noise Lab</title>
+<meta name="description" content="Demonstration of a 6-hour static noise test of a simulated MEMS IMU: health checks, raw rates, PSD, Allan deviation and noise parameters.">
+<meta name="theme-color" content="#1d4f91">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="IMU Noise Lab">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="vendor/uplot/uPlot.min.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="topbar">
+  <span class="brand"><img src="icons/icon-192.png" alt="" width="28" height="28"> IMU Noise Lab</span>
+  <span class="badge">Simulated data</span>
+</header>
+<nav class="tabs" role="tablist">
+  <a href="#overview" data-tab="overview">Overview</a>
+  <a href="#health" data-tab="health">Health</a>
+  <a href="#signals" data-tab="signals">Signals</a>
+  <a href="#spectrum" data-tab="spectrum">Spectrum</a>
+  <a href="#allan" data-tab="allan">Allan</a>
+  <a href="#results" data-tab="results">Results</a>
+  <a href="#learn" data-tab="learn">Learn</a>
+</nav>
+<main id="app"><p class="loading">Loading results…</p></main>
+<footer class="foot">A demonstration built from simulated data. No real sensor was measured.
+  Source &amp; method: <a href="https://github.com/Danroche97/imu_sim">github.com/Danroche97/imu_sim</a></footer>
+<script src="vendor/uplot/uPlot.iife.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

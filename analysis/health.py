@@ -104,6 +104,12 @@ def run(ds, nbins=3000):
         C.append(_check(f"{sensor} not stuck/saturated (first 10 min)", max(stuck) < 100,
                         f"repeated identical samples per axis: {stuck}"))
 
+    out["series"] = dict(th=th, temps_gyro=np.asarray(hk["temp_gyro"], float), temps_accel=np.asarray(hk["temp_accel"], float),
+                         temp_board=np.asarray(hk["temp_board"], float), rates=rates, supply=v,
+                         t_tr=np.asarray(tr["t_ns"]) / 1e9, chamber=cham, ambient=np.asarray(tr["ambient_temp_c"], float),
+                         tb=tb, fnorm_minus_g=fn - g, wnorm=wn, enc_outer=e_o, enc_inner=e_i, dt_ms=dt_ms,
+                         status_nonzero=(st != 0), table_not_inpos=~inpos)
+
     # ---------------------------------------------------------------- figure
     hours = lambda t: np.asarray(t) / 3600
     fig, axs = plt.subplots(8, 1, figsize=(12, 19), sharex=True, constrained_layout=True)
