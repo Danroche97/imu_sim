@@ -417,7 +417,7 @@ The design levers are therefore **larger mass, larger drive amplitude, higher fr
 4. **Verify the axes are independent.** With separate chips the expected answer is "no correlation", but it's worth proving, because board-level coupling (shared regulator, clock, ADC reference, PCB vibration) can create **common-mode** noise.
    - Compute the coherence or cross-ADEV between gyro residuals, especially X vs. Y.
    - Correlated noise doesn't average out across axes, and a navigation filter that assumes independent axes will be over-confident.
-5. **Expect independent misalignment per chip.** Each chip's input axis is set by its own placement (and by its internal geometry; see the primer, §7) on the board. In-plane rotation comes from pick-and-place; tilt comes from solder and die-attach. Lithography doesn't tie X and Y together as it would on a shared die. This doesn't affect the noise numbers, but it matters for the multi-position test.
+5. **Expect independent misalignment per chip.** Each chip's input axis is set by its own placement on the board, and by its internal geometry (see the [primer, §7](mems_gyro_primer.md#7-why-only-the-ia-component-is-measured-and-how-misalignment-appears)). In-plane rotation comes from pick-and-place; tilt comes from solder and die-attach. Lithography doesn't tie X and Y together as it would on a shared die. This doesn't affect the noise numbers, but it matters for the multi-position test.
 6. **Log temperature for each element.** `imu_hk.bin` carries one temperature per gyro chip (`temp_gyro[0..2]` = X, Y, Z). Separate chips heat and cool independently, and the two designs may differ in thermal sensitivity, so later thermal scenarios will exploit this.
 
 **Simulated today:**
