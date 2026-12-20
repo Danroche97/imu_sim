@@ -15,6 +15,7 @@ import numpy as np
 
 from imusim import formats, frames
 from analysis.allan import oadev, fit_noise, model_adev, FLICKER
+from scipy.signal import welch
 
 D2R = np.pi / 180
 DPH = D2R / 3600
@@ -50,6 +51,8 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("dataset", type=Path)
     p.add_argument("--out", type=Path)
+    p.add_argument("--start-s", type=float, default=0.0,
+                   help="skip this many seconds after power-on (e.g. warm-up) before analysing")
     a = p.parse_args()
     ds, out = a.dataset, (a.out or a.dataset)
     out.mkdir(parents=True, exist_ok=True)
@@ -59,6 +62,12 @@ def main():
     hk = formats.read(ds / "imu_hk.bin")
     truth = formats.read(ds / "table_truth.bin")
     fs = json.loads((ds / "imu.bin.json").read_text())["rate_hz"]
+    gaps = np.flatnonzero(np.diff(imu["seq"].astype(np.int64)) != 1)
+    if gaps.size:
+        raise SystemExit(f"{gaps.size} sequence gaps (first after sample {gaps[0]}): fix before Allan analysis")
+    imu = imu[int(a.start_s * fs):]
+    types = {e["axis"]: e.get("type", "") for e in meta.get("gyro", {}).get("elements", [])}
+    glabel = [f"{x} ({types[x]})" if types.get(x) else x for x in AX]
     key = json.loads((ds / "answer_key.json").read_text()) if (ds / "answer_key.json").exists() else None
 
     # --- expected signal from truth (static: use mean of truth) -> residual bias
@@ -96,16 +105,19 @@ def main():
         c = conv[sensor]
         lines.append(f"\n{sensor.upper()}  (bias [{c['u'][0]}], white [{c['u'][1]}], "
                      f"bias-inst floor [{c['u'][2]}], RRW [{c['u'][3]}])")
-        lines.append(f"  {'axis':4} {'term':10} {'estimate':>11} {'truth':>11} {'err %':>7}")
+        lines.append(f"  {'axis':8} {'term':6} {'estimate':>11} {'truth':>11} {'err %':>7}")
         for i, axn in enumerate(AX):
             r = rep[sensor][axn]
+            if sensor == "gyro" and types.get(axn):
+                r["element_type"] = types[axn]
             est = dict(bias=r["mean_minus_expected"] * c["bias"], N=r["N"] * c["N"],
                        B=r["B_floor"] * c["B"], K=r["K"] * c["K"])
             r["eng"] = est
             for term in ("bias", "N", "B", "K"):
                 tv = truth_eng[sensor][term][i] if truth_eng else float("nan")
                 err = 100 * (est[term] - tv) / tv if truth_eng else float("nan")
-                lines.append(f"  {axn:4} {term:10} {est[term]:11.4f} {tv:11.4f} {err:7.1f}")
+                lab = glabel[i] if sensor == "gyro" else axn
+                lines.append(f"  {lab:8} {term:6} {est[term]:11.4f} {tv:11.4f} {err:7.1f}")
     txt = "\n".join(lines)
     print(txt)
     rep["note"] = ("'bias' = mean output minus truth transformed with the NOMINAL mounting matrix. "
@@ -118,13 +130,13 @@ def main():
     fig, axs = plt.subplots(1, 2, figsize=(12, 5), constrained_layout=True)
     for ax, sensor, scale, unit in ((axs[0], "gyro", 1 / DPH, "deg/h"), (axs[1], "accel", 1 / UG, "µg")):
         for i, (tau, ad, fit) in enumerate(curves[sensor]):
-            ax.loglog(tau, ad * scale, color=COLORS[i], lw=2, label=f"{AX[i]} measured")
+            ax.loglog(tau, ad * scale, color=COLORS[i], lw=2, label=f"{(glabel if sensor == 'gyro' else AX)[i]} measured")
             if key:
                 sp = key["si_params"][sensor]
                 Nk = sp["N_rad_per_rt_s" if sensor == "gyro" else "N_m_s2_per_rt_hz"][i]
                 Kk = sp["K_rad_per_s_rt_s" if sensor == "gyro" else "K_m_s3_per_rt_hz"][i]
                 ax.loglog(tau, model_adev(tau, Nk, sp["B_rad_s" if sensor == "gyro" else "B_m_s2"][i], Kk) * scale,
-                          color=COLORS[i], lw=1, ls="--", alpha=0.9, label=f"{AX[i]} truth model")
+                          color=COLORS[i], lw=1, ls="--", alpha=0.9, label=f"{(glabel if sensor == 'gyro' else AX)[i]} truth model")
         style(ax)
         ax.set_xlabel("averaging time τ (s)")
         ax.set_ylabel(f"Allan deviation ({unit})")
@@ -143,11 +155,11 @@ def main():
     for i in range(3):
         g = np.asarray(imu["gyro"][: nblk * nb, i], float).reshape(nblk, nb).mean(1)
         f = np.asarray(imu["accel"][: nblk * nb, i], float).reshape(nblk, nb).mean(1)
-        axs[0].plot(t_blk, (g - w_exp[i]) / DPH, color=COLORS[i], lw=1.2, label=AX[i])
+        axs[0].plot(t_blk, (g - w_exp[i]) / DPH, color=COLORS[i], lw=1.2, label=glabel[i])
         axs[1].plot(t_blk, (f - f_exp[i]) / UG, color=COLORS[i], lw=1.2, label=AX[i])
     th = hk["t_ns"] / 3.6e12
     for i in range(3):
-        axs[2].plot(th, hk["temp_gyro"][:, i], color=COLORS[i], lw=1.2, label=f"gyro {AX[i]} die")
+        axs[2].plot(th, hk["temp_gyro"][:, i], color=COLORS[i], lw=1.2, label=f"gyro {glabel[i]} die")
         axs[2].plot(th, hk["temp_accel"][:, i], color=COLORS[i], lw=1.0, ls=":", label=f"accel {AX[i]} die")
     axs[2].plot(truth["t_ns"][::100] / 3.6e12, truth["chamber_temp_c"][::100], color=TXT2, lw=1.2, label="chamber air")
     axs[0].set_ylabel("gyro − expected (deg/h)")
@@ -160,7 +172,29 @@ def main():
         style(ax)
         ax.legend(frameon=False, fontsize=8, ncol=4, labelcolor=TXT, loc=loc)
     fig.savefig(out / "overview.png", dpi=150)
-    print(f"\nwrote {out / 'report.txt'}, adev.png, overview.png")
+
+    # --- PSD: one-sided amplitude spectral density (Welch). White level = sqrt(2) * N (IEEE N is two-sided).
+    fig, axs = plt.subplots(1, 2, figsize=(12, 5), constrained_layout=True)
+    for ax, sensor, scale, unit in ((axs[0], "gyro", 1 / DPH, "(deg/h)/√Hz"), (axs[1], "accel", 1 / UG, "µg/√Hz")):
+        for i in range(3):
+            x = np.asarray(imu[sensor][:, i], dtype=np.float64)
+            f, P = welch(x - x.mean(), fs=fs, nperseg=2**17, detrend=False)
+            ax.loglog(f[1:-1], np.sqrt(P[1:-1]) * scale, color=COLORS[i], lw=1.2,
+                      label=(glabel if sensor == "gyro" else AX)[i])
+            if key:
+                sp = key["si_params"][sensor]
+                Nk = sp["N_rad_per_rt_s" if sensor == "gyro" else "N_m_s2_per_rt_hz"][i]
+                ax.axhline(np.sqrt(2) * Nk * scale, color=COLORS[i], lw=1, ls="--", alpha=0.9)
+        style(ax)
+        ax.set_xlabel("frequency (Hz)")
+        ax.set_ylabel(f"amplitude spectral density, one-sided ({unit})")
+        ax.set_title(f"{'Gyroscope' if sensor == 'gyro' else 'Accelerometer'} — PSD (dashed: √2·N white level from truth)",
+                     loc="left", fontsize=11, color=TXT)
+        ax.legend(frameon=False, fontsize=8, labelcolor=TXT)
+    fig.suptitle(f"{meta['scenario']}: look for 1/f rise at low frequency, flat white level, and any tones (simulated data)",
+                 x=0.01, ha="left", fontsize=12, color=TXT)
+    fig.savefig(out / "psd.png", dpi=150)
+    print(f"\nwrote {out / 'report.txt'}, adev.png, overview.png, psd.png")
 
 
 if __name__ == "__main__":

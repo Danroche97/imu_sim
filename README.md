@@ -11,7 +11,7 @@ Errors are added through a scenario JSON file, one term at a time. The first sce
 ```
 pip install -r requirements.txt
 python -m imusim.generate scenarios/noise_test_6h.json -o data/noise_test_6h   # ~1 min, ~1 GB
-python -m analysis.noise_report data/noise_test_6h                              # ~1.5 min
+python -m analysis.noise_report data/noise_test_6h                              # ~1.5 min -> report.txt, adev/psd/overview.png
 python -m pytest -q tests
 ```
 
@@ -26,6 +26,7 @@ python -m pytest -q tests
 | `analysis/allan.py` | Overlapping Allan deviation and IEEE-952 N/B/K fit |
 | `analysis/noise_report.py` | Truth→IMU transform, bias, ADEV, plots, scoring against the answer key |
 | `scenarios/*.json` | Test definitions |
+| `docs/noise_test_guide.md` | **Start here:** the noise-test procedure, Allan variance math, units, naming conventions, MEMS IPG/OPG notes, references |
 | `docs/cots_imu.md` | Notes on building a real IMU from COTS parts to check this analysis against |
 
 ## Dataset contents (`data/<scenario>/`)
@@ -45,8 +46,8 @@ All binary data is little-endian with no padding and no header. All streams shar
 
 ## Frames (needed to compare table truth with the IMU)
 - **L**: local NED frame at the site.
-- **O**: outer gimbal. The outer axis is vertical. At outer angle 0, O‑x points at `zero_heading_deg` (measured clockwise from North).
-- **P**: platen. The inner axis is horizontal, along O‑x.
+- **O**: outer gimbal. The outer axis is vertical. At outer angle 0, O-x points at `zero_heading_deg` (measured clockwise from North).
+- **P**: platen. The inner axis is horizontal, along O-x.
 - **B**: IMU case frame.
 
 Each matrix C_XY converts a vector from frame Y into frame X:
@@ -61,6 +62,7 @@ The analyst knows only the *nominal* `C_PB`. Estimating the true matrix is part 
 
 ## Scenario 1: `noise_test_6h` (results)
 Test setup:
+- The IMU is a MEMS unit. Its gyro triad is two in-plane gyros (X, Y: sense axis in the die plane) and one out-of-plane gyro (Z: sense axis normal to the die). The report labels each axis with its type.
 - The table is parked at outer 0°, inner 0° for 6 h.
 - The chamber is at 25 °C with ±0.05 °C cycling. The IMU dies warm by about 8 °C during the first hour.
 - Active errors: white noise, bias instability, rate random walk and turn-on bias only. All other error terms are present in the scenario but set to 0.

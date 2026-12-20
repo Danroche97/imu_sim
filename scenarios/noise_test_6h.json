@@ -1,6 +1,6 @@
 {
   "name": "noise_test_6h",
-  "description": "Static noise test: table parked at outer=0, inner=0 in a 25 C chamber for 6 h. Only stochastic noise + constant turn-on bias are active; all deterministic error terms are zero (temperatures are still recorded so later scenarios can enable thermal sensitivity).",
+  "description": "Static noise test of a MEMS IMU (gyro triad = 2 in-plane gyros X/Y + 1 out-of-plane gyro Z): table parked at outer=0, inner=0 in a 25 C chamber for 6 h. Only stochastic noise + constant turn-on bias are active; all deterministic error terms are zero (temperatures are still recorded so later scenarios can enable thermal sensitivity).",
   "seed": 20261220,
   "duration_s": 21600,
   "start_time_utc": "2026-12-20T00:00:00Z",
@@ -28,6 +28,12 @@
   },
 
   "gyro": {
+    "technology": "MEMS Coriolis vibratory gyro (CVG)",
+    "elements": [
+      {"axis": "X", "type": "IPG", "note": "in-plane gyro: sense axis in the die plane"},
+      {"axis": "Y", "type": "IPG", "note": "in-plane gyro: same design as X, rotated 90 deg in the die plane"},
+      {"axis": "Z", "type": "OPG", "note": "out-of-plane gyro: sense axis normal to the die (yaw)"}
+    ],
     "arw_deg_per_rt_hr":        [0.14, 0.15, 0.17],
     "bias_inst_deg_per_hr":     [0.8, 1.0, 1.2],
     "rrw_deg_per_hr_per_rt_hr": [2.0, 2.5, 1.8],

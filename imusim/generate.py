@@ -168,6 +168,8 @@ def generate(scn: dict, out: Path, chunk_s: float = 600.0, verbose=True):
         "mounting": {"nominal_C_PB": mnt["nominal_C_PB"], "lever_arm_P_m": mnt["lever_arm_P_m"],
                      "note": "Fixture misalignment relative to nominal is unknown and must be estimated."},
         "thermal_chamber_setpoint_c": scn["thermal"]["chamber_setpoint_c"],
+        "gyro": {"technology": scn["gyro"].get("technology", ""),
+                 "elements": scn["gyro"].get("elements", [{"axis": a, "type": ""} for a in "XYZ"])},
     }
     (out / "test_meta.json").write_text(json.dumps(meta, indent=2))
 
