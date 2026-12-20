@@ -27,6 +27,7 @@ python -m pytest -q tests
 | `analysis/noise_report.py` | Truth→IMU transform, bias, ADEV, plots, scoring against the answer key |
 | `scenarios/*.json` | Test definitions |
 | `docs/noise_test_guide.md` | **Start here:** the noise-test procedure, Allan variance math, units, naming conventions, MEMS IPG/OPG notes, references |
+| `docs/mems_gyro_primer.md` | How the MEMS gyros work: input/drive/output axes, the proof mass, equations of motion, readout, error sources, IPG vs. OPG |
 | `docs/cots_imu.md` | Notes on building a real IMU from COTS parts to check this analysis against |
 
 ## Dataset contents (`data/<scenario>/`)
@@ -62,7 +63,7 @@ The analyst knows only the *nominal* `C_PB`. Estimating the true matrix is part 
 
 ## Scenario 1: `noise_test_6h` (results)
 Test setup:
-- The IMU is a MEMS unit. Its gyro triad is three separate single-axis chips, all mounted flat: two in-plane gyros of the same design (X, Y: sense axis in the chip plane, one chip rotated 90°) and one out-of-plane gyro of a separate design (Z: sense axis normal to the chip). Each chip has independent noise and its own temperature reading. The report labels each axis with its type.
+- The IMU is a MEMS unit. Its gyro triad is three separate single-axis chips, all mounted flat: two in-plane gyros of the same design (X, Y: input axis in the chip plane, one chip rotated 90°) and one out-of-plane gyro of a separate design (Z: input axis normal to the chip). Each chip has independent noise and its own temperature reading. The report labels each axis with its type.
 - The table is parked at outer 0°, inner 0° for 6 h.
 - The chamber is at 25 °C with ±0.05 °C cycling. The IMU dies warm by about 8 °C during the first hour.
 - Active errors: white noise, bias instability, rate random walk and turn-on bias only. All other error terms are present in the scenario but set to 0.

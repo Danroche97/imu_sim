@@ -356,17 +356,19 @@ Because humps and ripples aren't straight lines, they're easy to misread as bias
 
 The simulated IMU's gyro triad is **two in-plane gyros (IPG) and one out-of-plane gyro (OPG)**, built as **three separate single-axis chips mounted flat on one board**:
 
-| Element | Sense axis | IMU axis here | Design | Other names |
+| Element | Input axis (IA) | IMU axis here | Design | Other names |
 |---|---|---|---|---|
 | IPG #1 | in the chip plane | X | IPG design, drive in-plane / sense out-of-plane | x/y-axis gyro, pitch/roll gyro, lateral-axis gyro |
 | IPG #2 | in the chip plane | Y | same IPG design, separate chip, rotated 90° on the board | same as IPG #1 |
 | OPG | normal to the chip | Z | separate OPG design, drive and sense both in-plane | z-axis gyro, yaw gyro |
 
-**Why a separate OPG design?** An IPG senses about an axis in its own chip plane. Getting the third (Z) axis from a third IPG would mean standing that chip on its edge, perpendicular to the board. That is hard to assemble, hard to align, adds height, and makes the vertical chip mechanically different from the flat ones. A dedicated OPG design lets all three chips lie flat. The cost is that the triad now contains **two different gyro designs**, which the test has to treat separately.
+**Why a separate OPG design?** An IPG's input axis lies in its own chip plane. Getting the third (Z) axis from a third IPG would mean standing that chip on its edge, perpendicular to the board. That is hard to assemble, hard to align, adds height, and makes the vertical chip mechanically different from the flat ones. A dedicated OPG design lets all three chips lie flat. The cost is that the triad now contains **two different gyro designs**, which the test has to treat separately.
 
 **Why separate chips matter:** the IPGs share no silicon, drive loop or die temperature. Their noise should be **statistically independent**, and each has its own temperature reading. Anything correlated between them must come from the board (shared supply, clock, ADC, or mechanical coupling through the PCB), not from the gyros themselves.
 
-> **Naming caution.** The table above classifies by **sense axis**, which is the convention used here and in `scenarios/noise_test_6h.json`. Some authors classify by the direction the *proof mass moves* instead. Under that convention a z-axis gyro, whose drive and sense motions are both in the plane, is called "in-plane". Always state which convention a report uses.
+> **Naming caution.** The table above classifies by **input axis (IA)**, the axis of the rotation being measured. That's the convention used here and in `scenarios/noise_test_6h.json`. Some authors classify by the direction the *proof mass moves* instead. Under that convention a z-axis gyro, whose drive and sense motions are both in the plane, is called "in-plane". "Sense axis" is itself ambiguous: it can mean the IA or the direction of the Coriolis motion. Always state which convention a report uses.
+>
+> **For how these gyros work** (the axes, the proof mass, the equations of motion, readout, error sources), see the [MEMS gyro primer](mems_gyro_primer.md). This section covers only what the architecture means for the noise test.
 
 ### 7.1 Why the two types differ: the Coriolis geometry
 
@@ -404,7 +406,7 @@ The design levers are therefore **larger mass, larger drive amplitude, higher fr
    - Two chips is a very small sample of that design. Testing several boards is what turns "X and Y agree" into a spec for the IPG design.
    - The OPG is a different design and gets its own numbers.
    - In this scenario, X/Y are similar (ARW 0.14/0.15 °/√h, floor 0.8/1.0 °/h), and Z differs (0.17 °/√h, 1.2 °/h).
-2. **Orientation matters more for MEMS than for optical gyros.** With the die level, gravity lies along the OPG sense axis and loads the IPGs' out-of-plane modes.
+2. **Orientation matters more for MEMS than for optical gyros.** With the die level, gravity lies along the OPG input axis and along the IPGs' out-of-plane sense (Coriolis) motion, which it loads directly.
    - g-sensitivity, stress and spring softening can shift both bias *and* noise.
    - Best practice: run the noise test in at least two orientations (die level and die vertical), then compare per element.
 3. **Look for tones in the PSD.** Each element has its own drive resonance, typically in the kHz–tens-of-kHz range.
@@ -415,7 +417,7 @@ The design levers are therefore **larger mass, larger drive amplitude, higher fr
 4. **Verify the axes are independent.** With separate chips the expected answer is "no correlation", but it's worth proving, because board-level coupling (shared regulator, clock, ADC reference, PCB vibration) can create **common-mode** noise.
    - Compute the coherence or cross-ADEV between gyro residuals, especially X vs. Y.
    - Correlated noise doesn't average out across axes, and a navigation filter that assumes independent axes will be over-confident.
-5. **Expect independent misalignment per chip.** Each chip's sense axis is set by its own placement on the board. In-plane rotation comes from pick-and-place; tilt comes from solder and die-attach. Lithography doesn't tie X and Y together as it would on a shared die. This doesn't affect the noise numbers, but it matters for the multi-position test.
+5. **Expect independent misalignment per chip.** Each chip's input axis is set by its own placement (and by its internal geometry; see the primer, §7) on the board. In-plane rotation comes from pick-and-place; tilt comes from solder and die-attach. Lithography doesn't tie X and Y together as it would on a shared die. This doesn't affect the noise numbers, but it matters for the multi-position test.
 6. **Log temperature for each element.** `imu_hk.bin` carries one temperature per gyro chip (`temp_gyro[0..2]` = X, Y, Z). Separate chips heat and cool independently, and the two designs may differ in thermal sensitivity, so later thermal scenarios will exploit this.
 
 **Simulated today:**
