@@ -1,6 +1,6 @@
 // Offline cache for the IMU Noise Lab. VERSION is stamped by tools/build_site.py from the content hash,
 // so a new deploy replaces the old cache.
-const VERSION = "03bccaf4d981";
+const VERSION = "a823e7a7ffaa";
 const CACHE = `imu-lab-${VERSION}`;
 const CORE = [
   "./", "./index.html", "./app.css", "./app.js", "./manifest.webmanifest", "./data/results.json",

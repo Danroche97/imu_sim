@@ -298,3 +298,6 @@ body.doc { background: var(--surface); }
   .appbar h1 { font-size: 24px; }
   .seg button { font-size: 13px; padding: 7px 5px; }
 }
+
+/* a markdown "---" right before a section heading would double the heading's own top rule */
+.prose hr { border: 0; margin: 0; }

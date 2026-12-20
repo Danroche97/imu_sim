@@ -20,12 +20,14 @@ y(t) = \underbrace{x(t)}_{\text{true input}} \;+\; \underbrace{e_{\text{det}}(t)
 The static noise test is designed to see **only the stochastic part**. Hold the input constant (no motion, stable temperature) and every deterministic term becomes a constant offset. Remove the mean, and what's left is $n(t)$.
 
 **What it characterizes:**
+
 - white noise (angle random walk / velocity random walk)
 - bias instability (flicker noise)
 - rate random walk
 - quantization, plus any correlated or periodic noise
 
 **What it does *not* characterize:**
+
 - scale factor and misalignment: there's no rate or g change to scale
 - turn-on-to-turn-on bias repeatability: that needs multiple power cycles
 - temperature sensitivity: the temperature is deliberately held still
@@ -49,6 +51,7 @@ Steps follow the spirit of IEEE 952 / 1293 / 1554. Each one says why.
 | 8 | **Repeat** across power cycles and, ideally, across several units. | One run is one realization of a random process. Specs come from distributions over runs and units. |
 
 **Analysis pipeline** (`analysis/noise_report.py`; outputs explained in [§8](#8-the-analysis-outputs-and-how-to-read-them)):
+
 1. Run the health and sanity checks on the whole record (`health.png`). The report stops if samples are missing.
 2. Plot the raw rates with a triangular moving average (`raw_rates.png`).
 3. Trim the warm-up if the sensor is temperature-sensitive (`--start-s`). The health check suggests a value. The simulated sensor isn't temperature-sensitive yet, so the default analyzes everything.
@@ -97,6 +100,7 @@ So the natural coefficient $N$ has units of *angle / √time*, for example **°/
 | Accel random walk | µg/√h, m/s²/√h, m/s³/√Hz | µg/√h × 9.80665e-6 / 60 → m/s²/√s | `rrw_ug_per_rt_hr` |
 
 Two worked examples:
+
 - A TDK ICM-42688 datasheet quotes about 0.0028 °/s/√Hz. That's 0.0028 × 60 ≈ **0.17 °/√h**, close to our simulated gyro.
 - 1 µg/√Hz = 9.80665e-6 m/s²·√s. Multiply by 60 for VRW: **5.9e-4 m/s/√h**. Our 0.03 m/s/√h therefore equals **51 µg/√Hz**.
 
@@ -110,6 +114,7 @@ A PSD can be defined over $-\infty < f < \infty$ (**two-sided**, $S_2$) or over 
 - **Most signal-processing tools and datasheets use one-sided.** For example, rms noise $= \text{ND}\cdot\sqrt{\text{bandwidth}}$ integrates $f$ from 0 up.
 
 The consequences:
+
 - **In this repo:** the first version of our flicker generator used the IEEE formula as if it were one-sided. Bias instability came out √2 too small, and the floor sat at 0.47 B instead of 0.664 B. The Allan plot caught it, `tests/test_models.py::test_flicker_floor_is_0664_B` now guards it, and the docstring in `imusim/errors.py` records the reasoning.
 - **On datasheets:** if a "noise density" ND is a one-sided ASD, the Allan-derived white-noise coefficient is strictly $N = \text{ND}/\sqrt{2}$. (Derivation: a one-sided density integrated to Nyquist gives per-sample variance $\sigma^2 = \text{ND}^2 f_s/2$. Averaging $f_s$ samples for 1 s gives $\sigma_A(1\,\text{s}) = \sigma/\sqrt{f_s} = \text{ND}/\sqrt{2}$.) In practice, many vendors and papers simply write ARW = ND × 60. **Treat a datasheet ARW as ±√2 ambiguous until you measure it.**
 
@@ -120,10 +125,12 @@ You can see this directly in `psd.png` from the report. The one-sided Welch spec
 ## 4. Why not just use the standard deviation?
 
 The obvious statistic is the standard deviation of the output, or of the averaged output. **For inertial sensors it doesn't converge.**
+
 - For white noise, the variance of an $n$-sample average shrinks as $1/n$, which is fine.
 - For flicker and random-walk noise, the PSD rises without limit as $f \to 0$. The longer you record, the more low-frequency power you capture, so the sample variance keeps *growing* with record length. It describes your record length, not your sensor.
 
 The Allan variance (D. W. Allan, 1966, originally for atomic clocks) fixes this with one change. Instead of measuring spread around the *global* mean, it measures the spread of **differences between adjacent averages**.
+
 - **Averaging** over τ suppresses high frequencies above ≈ 1/τ.
 - **Differencing** adjacent averages cancels everything slower than ≈ 1/τ, including constant bias and very slow wander.
 - The result is a **band-pass filter centred near 1/(2τ)**. Sweeping τ scans the spectrum, and for all the noise types we care about the integral converges.
@@ -153,6 +160,7 @@ Let $\theta_k = \tau_0\sum_{i\le k}\Omega_i$ be the integrated output, i.e. the 
 ```
 
 Here $N$ is the number of samples.
+
 - "Overlapping" means *every* start index $k$ is used, not just multiples of $m$. Overlapped clusters aren't independent, but averaging over all of them still gives noticeably tighter confidence intervals, at no cost in data.
 - The cumulative-sum form makes each τ an O(N) vectorized operation. That's `analysis/allan.py::oadev`.
 - It's also why a dropped sample matters: it shifts every later θ by one sample's worth of angle.
@@ -218,6 +226,7 @@ The terms are independent, so **their variances add**. This is the model our fit
 ### 6.1 White noise: angle random walk (gyro) / velocity random walk (accel), N
 
 **Physics:**
+
 - Wideband noise with a flat spectrum.
 - In MEMS, mostly thermo-mechanical (Brownian) noise of the proof mass plus electronic noise in the readout.
 - In optical gyros, photon shot noise.
@@ -231,10 +240,12 @@ The terms are independent, so **their variances add**. This is the model our fit
 So averaging $\tau$ seconds of white noise reduces it by $\sqrt{\tau}$, exactly the "1/√n" of elementary statistics.
 
 **Reading it:**
+
 - Fit a slope −½ line to the short-τ region and read its value at **τ = 1 s**. That value *is* N, in rate·√s.
 - Equivalently, $N = \sigma(\tau)\sqrt{\tau}$ anywhere on the −½ segment.
 
 **What it means for your system:**
+
 - Integrated angle (or velocity) error grows as $\sigma_\theta(t) = N\sqrt{t}$.
 - It sets how well a short averaging window can measure a constant rate. For example, to resolve Earth rate (15 °/h) to 1 °/h with N = 0.15 °/√h (= 9 °/h·√s), you need about $(9/1)^2 \approx 81$ s of averaging.
 
@@ -251,6 +262,7 @@ So averaging $\tau$ seconds of white noise reduces it by $\sqrt{\tau}$, exactly 
 ### 6.2 Bias instability (flicker noise), B
 
 **Physics:**
+
 - Low-frequency "1/f" noise from electronics (semiconductor flicker) and slow mechanical/material processes.
 - It has no single time constant, which is why it gives a flat region rather than a hump.
 
@@ -267,16 +279,18 @@ The τ dependence vanishes because 1/f noise is *scale-invariant*: every octave 
 Real sensors only follow 1/f over a finite band, so the "flat" region is a *floor* between the falling white noise and the rising random walk. Our simulator reproduces this with a bank of Gauss-Markov processes whose time constants span 0.3 s to 10⁵ s (`imusim/errors.py::FlickerNoise`).
 
 **Reading it:**
+
 - Find the **minimum** of the ADEV curve. That's the *floor value*.
 - The IEEE coefficient is floor / 0.664.
 - Also note the τ at which the minimum occurs. It tells you how long averaging is useful before slow drift takes over.
 
 **What it actually means for characterization:**
+
 - It's the **best precision with which you can estimate the bias by averaging**, in one run, at stable temperature. Averaging longer than the floor's τ makes the estimate *worse*, because random walk takes over.
 - In a navigation filter it sets how tightly you can model the bias as "constant" over minutes to hours.
 - **It is not a bound on how far the bias drifts over a mission, and it says nothing about turn-on repeatability or temperature.**
-  - A sensor with a 1 °/h floor can wander several °/h over 6 h. Our simulated gyros do exactly that because of RRW (§8).
-  - Its bias at the next power-on may differ by tens of °/h.
+    - A sensor with a 1 °/h floor can wander several °/h over 6 h. Our simulated gyros do exactly that because of RRW (§8).
+    - Its bias at the next power-on may differ by tens of °/h.
 
 **Synonyms and conventions.** This term has the most conflicting conventions in the field. Always check which one a number uses.
 
@@ -294,6 +308,7 @@ Our scenario file and report use the **floor value** (`bias_inst_deg_per_hr`, `b
 ### 6.3 Rate random walk (gyro) / acceleration random walk (accel), K
 
 **Physics:**
+
 - The bias itself performs a random walk: white noise integrated *once more*.
 - Often caused by slow physical processes such as packaging stress relaxation, charging and aging.
 - Also mimicked by uncontrolled temperature wander, so always check the temperature logs.
@@ -311,6 +326,7 @@ The factor 3 comes from how a random walk correlates across the two adjacent clu
 **What it means:** the bias drifts with $\sigma_b(t) = K\sqrt{t}$. In a Kalman filter this is the process noise on the bias state, often the single most important tuning parameter for long, unaided coast periods.
 
 **Synonyms and conventions:**
+
 - Gyro: rate random walk, RRW, bias random walk. Units °/h/√h, °/h^{3/2}, or rad/s^{3/2}.
 - Accelerometer: acceleration random walk, accel bias random walk. Units µg/√h, m/s²/√h, m/s³/√Hz or m/s^{5/2}.
 - "Velocity random walk" is **not** this term. VRW is the accelerometer's *white noise* (§6.1). The names are easy to mix up.
@@ -336,6 +352,7 @@ A slope +1 line, σ = Rτ/√2. In a well-run test this is usually **not sensor 
 ### 6.6 Correlated noise (first-order Gauss-Markov) and sinusoids
 
 A Gauss-Markov process with correlation time $T_c$:
+
 - looks like a **random walk** for τ ≪ T_c (slope +½): over short windows it hasn't had time to decay back
 - looks like **white noise** for τ ≫ T_c (slope −½): over long windows its values are independent
 - so it makes a **hump** that peaks near τ ≈ 1.89 T_c
@@ -373,15 +390,18 @@ The simulated IMU's gyro triad is **two in-plane gyros (IPG) and one out-of-plan
 ### 7.1 Why the two types differ: the Coriolis geometry
 
 A MEMS Coriolis vibratory gyro (IEEE 1431 calls it a CVG) works like this:
+
 - It drives a proof mass $m$ at resonance, with velocity $\mathbf v$ (the *drive mode*).
 - A rotation $\boldsymbol\Omega$ produces the Coriolis force $\mathbf F_c = -2m\,\boldsymbol\Omega\times\mathbf v$.
 - This excites a second, *sense* mode, whose amplitude is proportional to the rate.
 
 In both of these designs the proof mass is driven in the chip plane:
+
 - **OPG** (Ω along z, drive along x): $\hat z\times\hat x = \hat y$. The Coriolis force is **in-plane**, so drive and sense are both lateral motions, set by lithography and read by comb or lateral-gap electrodes.
 - **IPG** (Ω along x, drive along y): $\hat x\times\hat y = \hat z$. The Coriolis force is **out of plane**, so the sense mode moves vertically, read by parallel-plate electrodes under the mass.
 
 Out-of-plane modes are built differently, which is why IPGs and OPGs can have different noise and error behaviour:
+
 - Their stiffness and frequency depend on the **structural-layer thickness**. That's less tightly controlled than lithographic widths, so drive/sense frequency matching tends to be harder.
 - Their electrode gap is set by a **sacrificial layer**. Vertical gaps bring squeeze-film damping (lower Q unless the package is under good vacuum) and electrostatic spring softening.
 - Gravity loads them **directly** when the die is level, so 1 g sags the out-of-plane sense structure.
@@ -393,6 +413,7 @@ Out-of-plane modes are built differently, which is why IPGs and OPGs can have di
 ```
 
 The reasoning behind it:
+
 - The Coriolis force scales with drive amplitude $x_d$ times $\omega_0$ (velocity) and mass.
 - The thermal force noise scales as $\sqrt{4k_BTm\omega_0/Q}$.
 - Their ratio is the smallest rate you can distinguish from thermal agitation.
@@ -402,30 +423,32 @@ The design levers are therefore **larger mass, larger drive amplitude, higher fr
 ### 7.2 What this changes in the noise test
 
 1. **Report per element, grouped by type.** The two IPGs are the same design but independently built chips.
-   - X and Y should agree to within **chip-to-chip process variation**: comparable, but not identical. A large X/Y difference points to a bad chip, a mounting or package-stress asymmetry, or a test problem.
-   - Two chips is a very small sample of that design. Testing several boards is what turns "X and Y agree" into a spec for the IPG design.
-   - The OPG is a different design and gets its own numbers.
-   - In this scenario, X/Y are similar (ARW 0.14/0.15 °/√h, floor 0.8/1.0 °/h), and Z differs (0.17 °/√h, 1.2 °/h).
+    - X and Y should agree to within **chip-to-chip process variation**: comparable, but not identical. A large X/Y difference points to a bad chip, a mounting or package-stress asymmetry, or a test problem.
+    - Two chips is a very small sample of that design. Testing several boards is what turns "X and Y agree" into a spec for the IPG design.
+    - The OPG is a different design and gets its own numbers.
+    - In this scenario, X/Y are similar (ARW 0.14/0.15 °/√h, floor 0.8/1.0 °/h), and Z differs (0.17 °/√h, 1.2 °/h).
 2. **Orientation matters more for MEMS than for optical gyros.** With the die level, gravity lies along the OPG input axis and along the IPGs' out-of-plane sense (Coriolis) motion, which it loads directly.
-   - g-sensitivity, stress and spring softening can shift both bias *and* noise.
-   - Best practice: run the noise test in at least two orientations (die level and die vertical), then compare per element.
+    - g-sensitivity, stress and spring softening can shift both bias *and* noise.
+    - Best practice: run the noise test in at least two orientations (die level and die vertical), then compare per element.
 3. **Look for tones in the PSD.** Each element has its own drive resonance, typically in the kHz–tens-of-kHz range.
-   - The two IPG chips share a design, so their drive frequencies are **close but not equal** (process variation). Coupling through the PCB or a shared supply can then produce **beat tones at $|f_X - f_Y|$**, which may land at a few Hz to a few hundred Hz, right in the output band. This is the most likely cross-chip interaction in this architecture.
-   - The OPG's drive frequency differs by design, so its beat products with the IPGs usually fall higher in frequency.
-   - Drive-related signals can also **alias** into the 0–500 Hz band.
-   - A tone shows up as a sharp line in `psd.png` and as decaying ripples in the ADEV ([§6.6](#66-correlated-noise-first-order-gauss-markov-and-sinusoids)), where it can be misread as bias instability.
+    - The two IPG chips share a design, so their drive frequencies are **close but not equal** (process variation). Coupling through the PCB or a shared supply can then produce **beat tones at $|f_X - f_Y|$**, which may land at a few Hz to a few hundred Hz, right in the output band. This is the most likely cross-chip interaction in this architecture.
+    - The OPG's drive frequency differs by design, so its beat products with the IPGs usually fall higher in frequency.
+    - Drive-related signals can also **alias** into the 0–500 Hz band.
+    - A tone shows up as a sharp line in `psd.png` and as decaying ripples in the ADEV ([§6.6](#66-correlated-noise-first-order-gauss-markov-and-sinusoids)), where it can be misread as bias instability.
 4. **Verify the axes are independent.** With separate chips the expected answer is "no correlation", but it's worth proving, because board-level coupling (shared regulator, clock, ADC reference, PCB vibration) can create **common-mode** noise.
-   - Compute the coherence or cross-ADEV between gyro residuals, especially X vs. Y.
-   - Correlated noise doesn't average out across axes, and a navigation filter that assumes independent axes will be over-confident.
+    - Compute the coherence or cross-ADEV between gyro residuals, especially X vs. Y.
+    - Correlated noise doesn't average out across axes, and a navigation filter that assumes independent axes will be over-confident.
 5. **Expect independent misalignment per chip.** Each chip's input axis is set by its own placement on the board, and by its internal geometry (see the [primer, §7](mems_gyro_primer.md#7-why-only-the-ia-component-is-measured-and-how-misalignment-appears)). In-plane rotation comes from pick-and-place; tilt comes from solder and die-attach. Lithography doesn't tie X and Y together as it would on a shared die. This doesn't affect the noise numbers, but it matters for the multi-position test.
 6. **Log temperature for each element.** `imu_hk.bin` carries one temperature per gyro chip (`temp_gyro[0..2]` = X, Y, Z). Separate chips heat and cool independently, and the two designs may differ in thermal sensitivity, so later thermal scenarios will exploit this.
 
 **Simulated today:**
+
 - the IPG/OPG labels
 - independent noise for each chip, with per-chip parameters
 - a separate temperature for each chip
 
 **Not yet simulated** (natural next scenarios):
+
 - IPG X/Y drive-frequency beat tones
 - board-level common-mode noise
 - orientation-dependent g-sensitivity
@@ -455,6 +478,7 @@ These are the checks usually run on an IMU **downlink frame** (the packet a real
 ### 8.2 `raw_rates.png`: what does the signal actually look like?
 
 For each of the six channels there are three panels:
+
 1. **Full record:** the raw 1 kHz output drawn as a *min–max envelope per screen pixel*, with a **triangular moving average** (TMA) on top. Drawing 21.6 million points directly would hide the extremes, and decimating would alias. The envelope is faithful.
 2. **TMA only, zoomed:** the slow behaviour hidden under the noise (bias wander, warm-up, steps).
 3. **A few seconds of raw samples:** what one sample really looks like, at full rate.
@@ -468,6 +492,7 @@ H_{\text{tri}}(f) = \left(\frac{\sin(\pi f T/2)}{\pi f T/2}\right)^2
 ```
 
 Squaring has two effects:
+
 - **Better rejection.** The first sidelobe drops from −13.3 dB (boxcar) to −26.5 dB, and the response is never negative. A boxcar lets through, and *sign-inverts*, noise just above its cut-off, which shows up as spiky, ringing averages. The triangle doesn't.
 - **Smoother weighting.** Recent samples count most and the weight tapers to zero at the edges, so a single spike entering or leaving the window doesn't make the average jump.
 
@@ -476,6 +501,7 @@ Squaring has two effects:
 The TMA is **centred** (non-causal). That's fine for post-processing, but it's not what a real-time filter could do.
 
 **Reading it here:**
+
 - **Gyros:** raw σ ≈ 270–320 °/h per sample. That's N·√f_s, the white noise seen at 1 kHz.
 - **60 s TMA:** about 3 °/h. Visible as the slow wander of flicker and random walk, plus the offsets: Earth-rate components and bias.
 - **Accel Z** sits near 1000 mg (1 g), with its residual wander in the tens of µg.
@@ -483,12 +509,14 @@ The TMA is **centred** (non-causal). That's fine for post-processing, but it's n
 ### 8.3 `psd.png`: where in frequency is the noise?
 
 **Method:**
+
 - Welch's method with Hann windows, 50 % overlap and ~1000 s segments. Long segments resolve the 1/f and random-walk region down to ~1 mHz.
 - The result is **averaged into log-spaced bins** for display, which keeps the level but removes the visual noise at high frequency.
 - The ASD is **one-sided**, so the white level is √2·N (§3.3).
 - The dashed lines are the truth model, $\sqrt{2\,[N^2 + B^2/(2\pi f) + K^2/(2\pi f)^2]}$.
 
 **What the shapes mean:**
+
 - **Flat** ↔ white noise (Allan slope −½)
 - **Rising as 1/√f** ↔ flicker (Allan floor)
 - **Rising as 1/f** ↔ random walk (Allan slope +½)
@@ -505,16 +533,19 @@ The overlapping Allan deviation with the truth model (§5–§6), and the fitted
 **Graphical method (IEEE 952 Annex C):** draw tangent lines of slope −½, 0, +½ on the log-log plot and read the values at τ = 1, the minimum, and τ = 3. Simple and transparent. Every engineer should do it by eye at least once.
 
 **Least squares (what the code does):** the model in §6 is *linear in N², B², K²*. So `fit_noise` solves a non-negative least-squares problem on σ²(τ):
+
 - **Relative weighting**, because points span six decades of magnitude.
 - **Down-weighting of long-τ points**, which have few clusters.
 - **Non-negative coefficients** (NNLS), because a variance can't be negative. When a term isn't observable, its estimate goes to 0. That's what happened to gyro Y's K: it's a "not observable" signal, not a measurement.
 
 **Pitfalls:**
+
 - Terms overlap. Near the floor, a small error in B trades against K.
 - Don't fit the last few points without considering their ±30 % confidence.
 - Fit only the τ range where the record supports it, and report that range.
 
 **Related statistics you may meet:**
+
 - **Modified Allan:** separates white from flicker *phase* noise; mostly for clocks.
 - **Hadamard variance:** insensitive to linear drift. Useful when thermal ramps can't be removed.
 - **Total / Theo1 variance:** better confidence at long τ.
@@ -576,6 +607,7 @@ So report the noise test's mean as "mean residual over this run, in this orienta
 ## 13. References
 
 **IEEE standards** (paywalled; most universities and employers have IEEE Xplore access):
+
 - **IEEE Std 952-2020**, *Standard for Specifying and Testing Single-Axis Interferometric Fiber Optic Gyros*. The canonical Allan-variance treatment for gyros (annex on Allan variance noise analysis): <https://standards.ieee.org/ieee/952/7496/>
 - **IEEE Std 1293-2018**, *Specification Format Guide and Test Procedure for Linear Single-Axis, Nongyroscopic Accelerometers*. The accelerometer counterpart, including noise analysis: <https://standards.ieee.org/ieee/1293/5590/>
 - **IEEE Std 1431**, *Specification Format Guide and Test Procedure for Coriolis Vibratory Gyros*. This is the standard for MEMS gyros (IPGs and OPGs are both CVGs). The 2004 edition is listed as superseded; check the page for the current edition: <https://standards.ieee.org/ieee/1431/3519/>
@@ -584,9 +616,11 @@ So report the noise test's mean as "mean residual over this run, in this orienta
 - **IEEE Std 1139-2022**, *Definitions of Physical Quantities for Fundamental Frequency and Time Metrology: Random Instabilities*. The clock-world origin of Allan variance, including confidence limits: <https://standards.ieee.org/ieee/1139/7585/>
 
 **Free and very good:**
+
 - W. J. Riley, *Handbook of Frequency Stability Analysis*, NIST SP 1065 (2008). Estimators, overlapping/modified/Hadamard/total variance, confidence intervals: <https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication1065.pdf>
 - H. Hou, *Modeling Inertial Sensors Errors Using Allan Variance*, MSc thesis, Univ. of Calgary (2004). A gentle, complete derivation of every term in §6: <https://www.ucalgary.ca/engo_webdocs/NES/04.20201.HaiyingHou.pdf>
 - O. J. Woodman, *An Introduction to Inertial Navigation*, Cambridge UCAM-CL-TR-696 (2007). How these noise terms turn into navigation error: <https://www.cl.cam.ac.uk/techreports/UCAM-CL-TR-696.pdf>
 
 **Journal paper:**
+
 - N. El-Sheimy, H. Hou, X. Niu, "Analysis and Modeling of Inertial Sensors Using Allan Variance," *IEEE Trans. Instrum. Meas.*, 57(1), 140–149, 2008. DOI [10.1109/TIM.2007.908635](https://doi.org/10.1109/TIM.2007.908635)

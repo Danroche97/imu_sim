@@ -14,9 +14,10 @@ Goal: produce real 1 kHz data in **the same binary format as the simulator** (`i
 The `noise_test_6h` parameters correspond roughly to a good industrial or entry tactical MEMS part. Before you buy, check export classification for anything at or below ~1 °/h.
 
 ## Acquisition hardware
+
 - **MCU:** STM32H7, or a Teensy 4.x for speed of development.
-  - Read the sensor over SPI with DMA, triggered by the sensor's data-ready pin.
-  - Timestamp each sample with a free-running hardware timer. Don't rely on loop timing.
+    - Read the sensor over SPI with DMA, triggered by the sensor's data-ready pin.
+    - Timestamp each sample with a free-running hardware timer. Don't rely on loop timing.
 - **Housekeeping:** add a TMP117 (±0.1 °C) on the IMU board next to each sensor die-temperature readout, plus an ADC channel on the supply rail. These fill `imu_hk.bin`.
 - **Time sync:** a GNSS module's PPS output into a timer capture channel. This gives absolute time and a way to measure clock drift, which will be needed when real data meets table truth.
 - **Logging:** write to SD card in the `IMU_DTYPE` layout, or stream over USB to a PC. At 1 kHz the IMU stream is only ~40 kB/s.

@@ -46,6 +46,7 @@ The two IPG chips are the same design. The Y chip is the X chip rotated +90° ab
 ### 2.1 What it is
 
 The proof mass is a plate of silicon released from the substrate so it can move, held only by thin flexible beams (the *suspension*). It is usually **single-crystal silicon** from a silicon-on-insulator (SOI) or thick epitaxial layer.
+
 - **Perforated with etch holes,** a few µm across on a regular grid. The holes let the etchant reach underneath to release the plate. They also reduce air damping and mass.
 - **Fringed with comb fingers or plate electrodes** that drive it and sense its position.
 - **Sealed in a vacuum cavity** (wafer-level capped) so the air doesn't damp the vibration.
@@ -84,8 +85,8 @@ k_{\text{out-of-plane}} = \frac{E\,w\,h^3}{L^3}
 The symbols are beam width $w$ (in the chip plane, drawn by lithography) and thickness $h$ (set by the silicon layer). These two formulas explain most of the difference between IPGs and OPGs:
 
 - **Reference device:** four beams with $w$ = 5 µm, $h$ = 30 µm, $L$ ≈ 250 µm give the 158 N/m in-plane (20 kHz).
-  - The *same* beams bending out of plane are $(h/w)^2 = 36\times$ stiffer, about 5 700 N/m.
-  - That puts the out-of-plane mode near **120 kHz**.
+    - The *same* beams bending out of plane are $(h/w)^2 = 36\times$ stiffer, about 5 700 N/m.
+    - That puts the out-of-plane mode near **120 kHz**.
 - **For the IPG,** the sense mode is out of plane and must sit near 20 kHz too. So it needs a *different* suspension, such as torsion bars or thinner/longer out-of-plane flexures.
 - **Process sensitivity.** Since $f \propto \sqrt{k} \propto w^{3/2}$ (in-plane) or $h^{3/2}$ (out-of-plane):
 
@@ -94,12 +95,13 @@ The symbols are beam width $w$ (in the chip plane, drawn by lithography) and thi
 \frac{\delta f}{f} \approx \tfrac32\,\frac{\delta h}{h}\ \ (\text{out-of-plane})
 ```
 
-  - **OPG:** both drive and sense are in-plane, so both scale with $w$. A width error shifts *both* frequencies almost equally, and the **split $\Delta f$ is fairly stable** from chip to chip.
-  - **IPG:** drive scales with $w$, sense with $h$. These are independent process variables, so the **split varies from chip to chip**. A 1 % thickness error moves the sense mode by about 1.5 % (≈ 300 Hz at 20 kHz), bigger than the whole design split. This is why IPGs usually need electrostatic frequency trimming (§7.1), and why your X and Y IPG chips won't be identical.
+- **OPG:** both drive and sense are in-plane, so both scale with $w$. A width error shifts *both* frequencies almost equally, and the **split $\Delta f$ is fairly stable** from chip to chip.
+    - **IPG:** drive scales with $w$, sense with $h$. These are independent process variables, so the **split varies from chip to chip**. A 1 % thickness error moves the sense mode by about 1.5 % (≈ 300 Hz at 20 kHz), bigger than the whole design split. This is why IPGs usually need electrostatic frequency trimming (§7.1), and why your X and Y IPG chips won't be identical.
 
 ### 2.3 How it is arranged: frames and tuning forks
 
 Real designs rarely use a single plate moving in two directions. Common arrangements:
+
 - **Decoupled frames.** A *drive frame* moves only along DA and a *sense frame* only along OA. The proof mass is connected so it moves in both. The drive electrodes then see no sense motion and the sense electrodes see no drive motion. This greatly reduces the mechanical cross-coupling that causes quadrature error (§8).
 - **Tuning fork (two or four masses driven in anti-phase).** Their Coriolis forces are opposite, but a linear acceleration (gravity, vibration) pushes them the same way. Reading the *difference* rejects acceleration while doubling the Coriolis signal. It also balances momentum, so less energy leaks into the package.
 - **Torsional ("see-saw") sense for IPGs.** The Coriolis motion is a rotation of the mass about an in-plane axis. Electrodes under each side of the pivot then give a differential signal, which is otherwise hard to get for out-of-plane motion with electrodes on only one side.
@@ -116,6 +118,7 @@ The drive is sinusoidal at resonance, $x(t) = x_d\sin\omega_d t$:
 | Peak kinetic energy | $\tfrac12 m (x_d\omega_d)^2$ | 8 nJ |
 
 Some points to notice:
+
 - The mass moves at walking speed, back and forth 20 000 times a second, with accelerations far beyond anything the IMU will measure.
 - Only 0.16 µN is needed because the high Q stores the energy: each cycle only has to replace the 1/Q that is lost.
 - A comb drive provides that easily. With 100 fingers, 30 µm tall and with 2 µm gaps, $dC/dx \approx 2.7\times10^{-8}$ F/m. With 10 V DC and 1 V AC the force is $F = (dC/dx)V_{DC}v_{ac} \approx 0.27$ µN.
@@ -137,6 +140,7 @@ The whole art of a MEMS gyro is resolving a **0.1 pN** signal on a structure car
 ### 2.6 Damping and the vacuum
 
 Air damping sets Q, and Q sets the drive power, the sense gain and the Brownian noise.
+
 - **Lateral (in-plane) motion** shears a thin air film. That's relatively gentle (Couette damping).
 - **Out-of-plane motion** toward an electrode a couple of µm away squeezes the air out sideways (**squeeze-film damping**). That's much stronger and grows roughly as $1/g_0^3$. The etch holes help by venting the film.
 
@@ -146,6 +150,7 @@ Squeeze-film damping is another reason the IPG's out-of-plane sense mode behaves
 ### 2.7 The combs: how the mass is pushed and watched
 
 **Comb fingers** are the most recognizable feature of a MEMS gyro under a microscope. They're rows of interdigitated silicon fingers:
+
 - **Rotor** fingers are attached to the moving mass (or frame).
 - **Stator** fingers are anchored to the substrate.
 
@@ -165,6 +170,7 @@ $N$ is the number of rotor fingers, $h$ the finger height (thickness, into the p
 A parallel-plate actuator pulls harder as the gap closes ($F \propto 1/(g-y)^2$). It goes unstable ("pull-in") once the motion exceeds about $g/3$, so its stroke is limited to a fraction of a micron or so.
 
 The drive needs **10 µm** of stroke. An area-varying comb delivers this, because its capacitance grows *linearly* with overlap:
+
 - The force doesn't depend on position.
 - The stroke is limited only by finger length, not by the gap.
 
@@ -183,6 +189,7 @@ F_x = \frac{\partial U}{\partial x}\Big|_V = \frac12 V^2\frac{dC}{dx},
 For the reference comb ($N$ = 100, $h$ = 30 µm, $g$ = 2 µm): $dC/dx$ = 2.7 × 10⁻⁸ F/m, and the static capacitance is about 0.53 pF with $L_0$ = 20 µm. Fringing fields add some tens of percent in practice.
 
 **The force goes as V², which shapes how the comb is driven:**
+
 - **Pure AC** $v_a\sin\omega t$ gives a force at **2ω** (and DC). To excite resonance at $\omega_d$ you'd drive at $\omega_d/2$.
 - **DC bias + AC**, $V = V_{DC} + v_a\sin\omega t$:
 
@@ -210,6 +217,7 @@ i_{\text{mot}} = V_{DC}\,\frac{dC}{dx}\,\dot x
 ```
 
 **Feedthrough** is the catch. The drive voltage also couples straight through stray capacitance, giving a current $\omega C_{\text{par}} v_a$ at the *same* frequency (≈ 0.07 µA through 0.5 pF at 1 V, 20 kHz). That's comparable to the motional signal and indistinguishable from it by frequency. Feedthrough corrupts the phase reference that demodulation relies on (§6.3), so designs fight it in several ways:
+
 - physically separated drive and pickoff combs, with grounded shields
 - differential pickoff
 - driving at $\omega_d/2$ so the feedthrough lands at a different frequency than the motion
@@ -231,10 +239,12 @@ For the OPG's in-plane sense, each rotor finger sits between an S+ stator above 
 #### Combs and the IPG
 
 The IPG's sense motion is **out of plane**, which ordinary combs can't sense. The usual choices are:
+
 - **Parallel plates under the mass:** the gap is the sacrificial layer, as in §6.1. This is the assumption in this document.
 - **Vertical ("staggered") combs:** rotor and stator fingers are fabricated at different heights, so out-of-plane motion changes their vertical overlap. This is an area-varying comb turned on its side.
 
 The IPG's *drive* is still a normal in-plane comb, and that creates an IPG-specific hazard: **comb levitation**.
+
 - The substrate under the fingers is usually at a different potential from the rotor, so the fringing field above and below the fingers is unbalanced.
 - This produces a small **out-of-plane force** that goes as each comb's voltage squared, like the drive force itself.
 - With a single-sided drive ($V_{DC} + v_a\sin\omega t$), that force has a component at the drive frequency, ∝ $2V_{DC}v_a$. In a perfectly balanced push-pull drive, the drive-frequency parts of the two combs cancel. What's left comes from **mismatch between the two combs** (gaps, overlap, substrate potential), which fabrication never makes zero.
@@ -324,6 +334,7 @@ The term $2m\Omega\dot{y}$ in the drive equation is the Coriolis back-reaction o
 ### 5.1 Drive loop
 
 The drive is held at resonance ($\omega_d = \sqrt{k_x/m}$) by two control loops:
+
 - A **phase-locked loop (PLL)** tracks the resonance as temperature changes it. Silicon's frequency temperature coefficient is roughly −30 ppm/K.
 - An **automatic gain control (AGC)** holds the amplitude $x_d$ constant.
 
@@ -451,6 +462,7 @@ F_{OA} = -2m\,(\boldsymbol\omega\times\mathbf v)\cdot\hat{\mathbf e}_{OA}
 This uses the scalar triple-product identity. So **the gyro measures $\boldsymbol\omega\cdot\hat{\mathbf e}_{IA}$ with $\hat{\mathbf e}_{IA} = \hat{\mathbf e}_{DA}\times\hat{\mathbf e}_{OA}$.** The input axis is *defined* by the actual drive motion and the actual sense direction.
 
 Consequences:
+
 - **IA misalignment comes from the mechanics, not just the mounting.** If etched sidewalls aren't perfectly vertical, the drive motion picks up a small out-of-plane component $\epsilon$. Then $\hat{\mathbf e}_{IA}$ tilts by ≈ ε, and the gyro responds to $\epsilon$ × the rate about a neighbouring axis. That's **cross-axis sensitivity**, quoted on datasheets in %.
 - **Each chip adds its own placement error:** in-plane rotation from pick-and-place, tilt from solder or die attach. These compose with the internal tilt.
 - For this IMU, the measured rate on each chip is
