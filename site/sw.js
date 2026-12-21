@@ -1,13 +1,14 @@
 // Offline cache for the IMU Noise Lab. VERSION is stamped by tools/build_site.py from the content hash,
 // so a new deploy replaces the old cache.
-const VERSION = "361be7c4e637";
+const VERSION = "4cc1d463a8ce";
 const CACHE = `imu-lab-${VERSION}`;
 const CORE = [
   "./", "./index.html", "./app.css", "./app.js", "./manifest.webmanifest", "./data/index.json",
-  "./data/noise_test_6h.json", "./data/noise_test_72h.json",
+  "./data/noise_test_6h.json", "./data/noise_test_72h.json", "./data/vibe_navmat.json",
   "./vendor/uplot/uPlot.iife.min.js", "./vendor/uplot/uPlot.min.css", "./vendor/katex/katex.min.css",
-  "./learn/noise_test_guide.html", "./learn/mems_gyro_primer.html",
+  "./learn/noise_test_guide.html", "./learn/random_vibe_guide.html", "./learn/mems_gyro_primer.html",
   "./learn/figures/gyro_axes.png", "./learn/figures/sense_response.png", "./learn/figures/combs.png",
+  "./learn/figures/vibe_profiles.png", "./learn/figures/sdof_transmissibility.png", "./learn/figures/vibe_aliasing.png",
   "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png",
 ];
 

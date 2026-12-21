@@ -171,6 +171,88 @@ def export(ds, tma_s=60.0, nb=1200):
     return out
 
 
+# ---------------------------------------------------------------- random vibration export
+def export_vibe(path):
+    """Display-ready random-vibration results (all numbers from analysis.vibe.analyze, plus short signal excerpts)."""
+    from analysis import vibe as V
+    t0 = time.time()
+    path = Path(path)
+    res = V.analyze(path, verbose=False)
+    top = res["meta"]
+    G = 9.80665
+    runs = {}
+    for axis, r in res["runs"].items():
+        run = V.VibeRun(path / top["runs"][axis])
+        sch = r["schedule"]
+        full = next(s for s in sch if s["level_db"] == 0)
+        fs, fs_c = run.fs, run.fs_c
+        acc = np.asarray(run.imu["accel"], np.float64) / G
+        gyr = np.asarray(run.imu["gyro"], np.float64) / DPH
+        AVG = 10                                                                      # s, display means
+        n1 = len(acc) // int(fs * AVG)
+        m1 = lambda x: x[: n1 * int(fs * AVG)].reshape(n1, int(fs * AVG), -1).mean(1)
+        am, gm = m1(acc), m1(gyr)
+        # 0.1 s excerpt at full level: monitor (8 kHz, every 2nd) vs IMU accel (1 kHz), drive axis
+        ts = full["t0_s"] + 120.0
+        i_c, i_i = int(ts * fs_c), int(ts * fs)
+        nexc = 0.1
+        mon_x = np.asarray(run.vib["mon_g"][i_c:i_c + int(nexc * fs_c):2, run.ax], float)
+        acc_x = acc[i_i:i_i + int(nexc * fs), run.ax]
+        gyr_x = gyr[i_i:i_i + int(nexc * fs)]
+        hk = run.hk
+        th = np.arange(len(hk)) / 10.0
+        k = max(1, len(hk) // 600)
+        i, tl, tr, rp, fr = r["input"], r["timeline"], r["transmissibility"], r["response"], r["frf_accel"]
+        okt = np.asarray(tr["coh"]) > 0.5
+        okf = np.asarray(fr["coh"]) > 0.5
+        fb, frb = V.logbin(np.asarray(fr["f"]), np.column_stack([fr["mag_db"], fr["phase_deg"], fr["coh"]]), 2, 500, 80)
+        runs[axis] = {
+            "axis": axis, "fixture": r["fixture"], "schedule": sch, "duration_s": r["duration_s"],
+            "input": {"f": r_(i["f"]), "ctrl": r_(i["ctrl_psd"], 4), "ref": r_(np.where(np.asarray(i["ref"]) > 0, i["ref"], np.nan), 4),
+                      "tol_lo": r_(np.where(np.asarray(i["tol_lo"]) > 0, i["tol_lo"], np.nan), 4),
+                      "tol_hi": r_(np.where(np.asarray(i["tol_hi"]) > 0, i["tol_hi"], np.nan), 4),
+                      "cross": [r_(c, 4) for c in i["cross_psd"]], "cross_axes": i["cross_axes"],
+                      **{k_: i[k_] for k_ in ("grms_ctrl", "grms_ref", "grms_err_pct", "pct_lines_in_tol", "max_dev_db",
+                                              "df_hz", "n_averages", "dof", "cross_pct")},
+                      "ci90_db": [float(10 * np.log10(c)) for c in i["ci90_factor"]]},
+            "timeline": {"t": r_(tl["t"]), "ctrl": r_(tl["ctrl"], 4), "mon": r_(tl["mon"], 4), "cross": r_(tl["cross"], 4)},
+            "pdf": {"x": r_(r["pdf"]["x"]), "measured": r_(np.where(np.asarray(r["pdf"]["measured"]) > 0, r["pdf"]["measured"], np.nan), 4),
+                    "gauss": r_(r["pdf"]["gauss"], 4), **{k_: r["pdf"][k_] for k_ in ("kurtosis", "skewness", "crest_factor", "n")}},
+            "trans": {"f": r_(tr["f"]), "mag": r_(np.where(okt, tr["mag"], np.nan), 4), "fit": r_(tr["fit"], 4), "coh": r_(tr["coh"], 3),
+                      **{k_: tr[k_] for k_ in ("fn_fit", "Q_fit", "grms_mon", "amplification_pct")}},
+            "levels": r["levels"],
+            "rect": {"g2": r["rectification"]["g2"], "d_accel_ug": r["rectification"]["d_accel_ug"],
+                     "d_gyro_dph": r["rectification"]["d_gyro_dph"],
+                     "accel_vre": r["rectification"]["accel_vre_ug_per_g2"], "gyro_g2": r["rectification"]["gyro_g2_dph_per_g2"]},
+            "shift": r["shift"],
+            "resp": {"f": r_(rp["f"]), "accel_quiet": [r_(x, 4) for x in rp["accel_quiet"]], "accel_vibe": [r_(x, 4) for x in rp["accel_vibe"]],
+                     "gyro_quiet": [r_(x, 4) for x in rp["gyro_quiet"]], "gyro_vibe": [r_(x, 4) for x in rp["gyro_vibe"]],
+                     "f_mon": r_(rp["f_mon"]), "mon": r_(rp["mon_psd"], 4), "nyquist_hz": rp["nyquist_hz"]},
+            "frf": {"f": r_(fb), "mag_db": r_(np.where(frb[:, 2] > 0.5, frb[:, 0], np.nan), 4),
+                    "phase_deg": r_(np.where(frb[:, 2] > 0.5, frb[:, 1], np.nan), 4), "coh": r_(frb[:, 2], 3), "delay_ms": fr["delay_ms"]},
+            "gsens": r["gsens"], "health": r["health"], "truth": r.get("truth"),
+            "means": {"avg_s": AVG, "t": r_((np.arange(n1) + 0.5) * AVG), "accel_mg": [r_((am[:, j] - am[: int(sch[0]["t1_s"] / AVG), j].mean()) * 1e3, 4) for j in range(3)],
+                      "gyro_dph": [r_(gm[:, j] - gm[: int(sch[0]["t1_s"] / AVG), j].mean(), 4) for j in range(3)]},
+            "excerpt": {"t_ms": r_(np.arange(len(mon_x)) * 2e3 / fs_c), "mon": r_(mon_x, 4),
+                        "t_imu_ms": r_(np.arange(len(acc_x)) * 1e3 / fs), "accel": r_(acc_x, 4),
+                        "gyro": [r_(gyr_x[:, j] - gm[: int(sch[0]["t1_s"] / AVG), j].mean(), 4) for j in range(3)], "at_s": ts},
+            "temps": {"t": r_(th[::k]), **{f"gyro {AX[j]}": r_(np.asarray(hk["temp_gyro"][::k, j], float), 4) for j in range(3)},
+                      "board": r_(np.asarray(hk["temp_board"][::k], float), 4)},
+        }
+    out = {"meta": {"scenario": top["scenario"], "kind": "vibe", "description": top["description"],
+                    "duration_s": float(sum(r["duration_s"] for r in res["runs"].values())), "run_s": float(next(iter(res["runs"].values()))["duration_s"]),
+                    "profile": top["profile"], "spec_limits": top["spec_limits"], "gyro": top["gyro"], "site": top["site"],
+                    "imu_output_filter": top.get("imu_output_filter"), "rates_hz": top["rates_hz"],
+                    "built_utc": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())},
+           "checks": res["checks"], "runs": runs}
+    print(f"vibe export {time.time() - t0:.0f} s")
+    return V.to_jsonable(out)
+
+
+def r_(x, sig=5):
+    return r(x, sig)
+
+
 # ---------------------------------------------------------------- learn pages
 LEARN_TEMPLATE = """<!DOCTYPE html>
 <html lang="en">
@@ -205,7 +287,7 @@ def build_learn():
         shutil.rmtree(learn / "figures")
     shutil.copytree(ROOT / "docs" / "figures", learn / "figures", ignore=shutil.ignore_patterns("*.py"))
     pages = []
-    for name in ("noise_test_guide", "mems_gyro_primer"):
+    for name in ("noise_test_guide", "random_vibe_guide", "mems_gyro_primer"):
         src = (ROOT / "docs" / f"{name}.md").read_text()
         src = re.sub(r"\(([a-z_]+)\.md(#[^)]*)?\)", lambda m: f"({m.group(1)}.html{m.group(2) or ''})", src)
         md = markdown.Markdown(extensions=[
@@ -254,11 +336,16 @@ def build_index():
             continue
         m = json.loads(p.read_text())["meta"]
         hrs = m["duration_s"] / 3600
-        sets.append({"id": m["scenario"], "file": p.name, "label": f"{hrs:g} h", "duration_s": m["duration_s"],
-                     "title": f"{hrs:g}-hour static noise test"})
-    sets.sort(key=lambda s: s["duration_s"])
+        if m.get("kind") == "vibe":
+            sets.append({"id": m["scenario"], "file": p.name, "kind": "vibe", "label": "Vibe", "duration_s": m["duration_s"],
+                         "title": f"Random vibration test ({m['profile']['name']}, {m['profile']['grms']:.2f} grms)"})
+        else:
+            sets.append({"id": m["scenario"], "file": p.name, "kind": "noise", "label": f"{hrs:g} h", "duration_s": m["duration_s"],
+                         "title": f"{hrs:g}-hour static noise test"})
+    sets.sort(key=lambda s: (s["kind"] == "vibe", s["duration_s"]))
+    noise = [s for s in sets if s["kind"] == "noise"]
     (SITE / "data" / "index.json").write_text(json.dumps(
-        {"datasets": sets, "default": sets[-1]["id"] if sets else None}, indent=1))
+        {"datasets": sets, "default": (noise or sets)[-1]["id"] if sets else None}, indent=1))
     print("datasets:", ", ".join(s["label"] for s in sets))
 
 
@@ -279,7 +366,8 @@ def main():
     (SITE / "data").mkdir(parents=True, exist_ok=True)
     if not a.skip_data:
         for d in a.datasets:
-            res = export(Dataset(d))
+            kind = json.loads((Path(d) / "test_meta.json").read_text()).get("kind", "noise")
+            res = export_vibe(d) if kind == "vibe" else export(Dataset(d))
             out = SITE / "data" / f"{res['meta']['scenario']}.json"
             out.write_text(json.dumps(res, separators=(",", ":"), allow_nan=False))
             print(f"{out.name} {out.stat().st_size / 1e3:.0f} kB")

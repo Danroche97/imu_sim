@@ -1,0 +1,297 @@
+{
+  "name": "vibe_navmat",
+  "description": "Random vibration test of the MEMS IMU (gyro triad = 2 in-plane gyros X/Y + 1 out-of-plane gyro Z) on an electrodynamic shaker: NAVMAT P-9492 profile (20-2000 Hz, 6.06 grms), one run per axis (X, Y on a slip table, Z vertical), with a quiet baseline, level steps -12/-9/-6/-3 dB, 300 s at full level, and a quiet post-test baseline. The IMU has vibration-sensitive error terms (accel 2nd-order nonlinearity, gyro g and g^2 sensitivity) plus the same stochastic noise as the noise tests.",
+  "kind": "vibe",
+  "seed": 20261222,
+  "start_time_utc": "2026-12-22T00:00:00Z",
+  "rates_hz": {
+    "imu": 1000,
+    "hk": 10
+  },
+  "site": {
+    "latitude_deg": 40.0,
+    "height_m": 300.0
+  },
+  "axes": [
+    "X",
+    "Y",
+    "Z"
+  ],
+  "profile": {
+    "name": "NAVMAT P-9492",
+    "breakpoints": [
+      [
+        20,
+        0.01
+      ],
+      [
+        80,
+        0.04
+      ],
+      [
+        350,
+        0.04
+      ],
+      [
+        2000,
+        0.007
+      ]
+    ],
+    "tolerance_db": {
+      "below_500_hz": 3,
+      "above_500_hz": 6,
+      "grms_pct": 10,
+      "note": "MIL-STD-810H style tolerances; use the ones your test spec calls for"
+    }
+  },
+  "run": {
+    "pre_s": 300,
+    "ramp_levels_db": [
+      -12,
+      -9,
+      -6,
+      -3
+    ],
+    "ramp_step_s": 60,
+    "full_level_s": 300,
+    "post_s": 300,
+    "level_ramp_s": 2.0
+  },
+  "shaker": {
+    "cross_axis_db": -20,
+    "accel_sensor_noise_g": 0.002,
+    "note": "cross-axis table motion: independent random at -20 dB (10 % amplitude) on the two other axes"
+  },
+  "fixture": {
+    "fn_hz": [
+      2200,
+      2200,
+      2600
+    ],
+    "Q": [
+      8,
+      8,
+      10
+    ],
+    "note": "first fixture mode per axis, above the 2 kHz test band (design rule: fn > fmax)"
+  },
+  "vibe_model": {
+    "internal_rate_hz": 8000,
+    "accel": {
+      "k2_ug_per_g2": [
+        15,
+        25,
+        20
+      ],
+      "range_g": 40,
+      "lpf_hz": 300,
+      "lpf_order": 4
+    },
+    "gyro": {
+      "g_sens_deg_per_hr_per_g": [
+        [
+          5.0,
+          2.0,
+          60.0
+        ],
+        [
+          2.0,
+          5.0,
+          60.0
+        ],
+        [
+          20.0,
+          20.0,
+          3.0
+        ]
+      ],
+      "g2_sens_deg_per_hr_per_g2": [
+        [
+          0.1,
+          0.05,
+          0.8
+        ],
+        [
+          0.05,
+          0.1,
+          0.8
+        ],
+        [
+          0.3,
+          0.3,
+          0.05
+        ]
+      ],
+      "range_dps": 2000,
+      "lpf_hz": 200,
+      "lpf_order": 4,
+      "note": "IPGs (X, Y) sense out of plane, so board-Z acceleration couples most (60 deg/h/g = 0.017 deg/s/g, a mid-grade MEMS value); the OPG (Z) senses in plane, so X/Y acceleration couples most"
+    }
+  },
+  "post_vibe_shift": {
+    "Z": {
+      "accel_ug": [
+        0,
+        0,
+        80
+      ],
+      "gyro_deg_per_hr": [
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "spec_limits": {
+    "accel_vre_ug_per_g2": 50,
+    "gyro_g2_deg_per_hr_per_g2": 1.0,
+    "accel_shift_ug": 100,
+    "gyro_shift_deg_per_hr": 5.0
+  },
+  "thermal": {
+    "lab_c": 22.0,
+    "hvac_ripple_c": 0.3,
+    "hvac_period_s": 1800,
+    "self_heating_c": 8.0,
+    "powered_for_s": 7200
+  },
+  "gyro": {
+    "technology": "MEMS Coriolis vibratory gyro (CVG): three separate single-axis chips mounted flat on one board; noise independent per chip",
+    "elements": [
+      {
+        "axis": "X",
+        "type": "IPG",
+        "design": "IPG",
+        "chip": "G1",
+        "note": "in-plane gyro: input axis in chip plane; drive in-plane, Coriolis/sense motion out-of-plane"
+      },
+      {
+        "axis": "Y",
+        "type": "IPG",
+        "design": "IPG",
+        "chip": "G2",
+        "note": "same IPG design as X, separate chip, rotated 90 deg on the board"
+      },
+      {
+        "axis": "Z",
+        "type": "OPG",
+        "design": "OPG",
+        "chip": "G3",
+        "note": "out-of-plane gyro: input axis normal to chip; separate design so all chips mount flat; drive and sense motion in-plane"
+      }
+    ],
+    "arw_deg_per_rt_hr": [
+      0.14,
+      0.15,
+      0.17
+    ],
+    "bias_inst_deg_per_hr": [
+      0.8,
+      1.0,
+      1.2
+    ],
+    "rrw_deg_per_hr_per_rt_hr": [
+      2.0,
+      2.5,
+      1.8
+    ],
+    "bias_deg_per_hr": [
+      12.3,
+      -8.7,
+      5.1
+    ],
+    "scale_factor_ppm": [
+      0,
+      0,
+      0
+    ],
+    "misalignment_urad": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0
+      ]
+    ],
+    "temp_coeff_deg_per_hr_per_c": [
+      0,
+      0,
+      0
+    ],
+    "g_sens_deg_per_hr_per_g": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0
+      ]
+    ]
+  },
+  "accel": {
+    "vrw_m_per_s_per_rt_hr": [
+      0.03,
+      0.028,
+      0.035
+    ],
+    "bias_inst_ug": [
+      15,
+      20,
+      25
+    ],
+    "rrw_ug_per_rt_hr": [
+      30,
+      25,
+      40
+    ],
+    "bias_ug": [
+      150,
+      -220,
+      90
+    ],
+    "scale_factor_ppm": [
+      0,
+      0,
+      0
+    ],
+    "misalignment_urad": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0
+      ]
+    ],
+    "temp_coeff_ug_per_c": [
+      0,
+      0,
+      0
+    ]
+  }
+}

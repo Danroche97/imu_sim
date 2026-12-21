@@ -3,6 +3,7 @@
   {
    "id": "noise_test_6h",
    "file": "noise_test_6h.json",
+   "kind": "noise",
    "label": "6 h",
    "duration_s": 21600,
    "title": "6-hour static noise test"
@@ -10,9 +11,18 @@
   {
    "id": "noise_test_72h",
    "file": "noise_test_72h.json",
+   "kind": "noise",
    "label": "72 h",
    "duration_s": 259200,
    "title": "72-hour static noise test"
+  },
+  {
+   "id": "vibe_navmat",
+   "file": "vibe_navmat.json",
+   "kind": "vibe",
+   "label": "Vibe",
+   "duration_s": 3420.0,
+   "title": "Random vibration test (NAVMAT P-9492, 6.06 grms)"
   }
  ],
  "default": "noise_test_72h"

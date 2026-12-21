@@ -27,7 +27,12 @@ async function pickDS(id) {
   DS.cur = id;
   try { localStorage.setItem("dataset", id); } catch (e) { /* private mode */ }
   document.querySelectorAll("#dsw button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === id));
+  const L = isVibe() ? VTITLES : { home: "Home", health: "Health", signals: "Signals", noise: "Noise", learn: "Learn" };
+  document.querySelectorAll(".tabbar a").forEach((a) => { $("span", a).textContent = L[a.dataset.tab]; });
+  document.title = isVibe() ? "IMU Lab: random vibration" : "IMU Noise Lab";
 }
+const isVibe = () => D && D.meta.kind === "vibe";
+const VTITLES = { home: "Home", health: "Health", signals: "Input", noise: "IMU", learn: "Learn" };
 fetch("data/index.json")
   .then((r) => r.json())
   .then(async (idx) => {
@@ -166,7 +171,8 @@ function plot(host, cfg) {
     ],
     series: [{}, ...sers.map((s) => ({
       label: s.label, stroke: s.band ? "transparent" : s.color, width: s.band ? 0 : (s.width ?? 1.6),
-      dash: s.dash, points: { show: false }, show: s.show !== false,
+      dash: s.dash, show: s.show !== false, spanGaps: !!s.spanGaps,
+      ...(s.points ? { points: { show: true, size: s.size ?? 8, fill: s.color, stroke: s.color }, paths: () => null } : { points: { show: false } }),
     }))],
     bands,
     legend: { show: false },
@@ -222,7 +228,7 @@ function plot(host, cfg) {
   // legend chips toggle series
   const toggles = cfg.toggles ?? entries.map((e) => {
     const s = sers[e.idx[0] - 1];
-    return { name: e.label, color: e.color, style: s.band ? "box" : s.dash ? (s.dash[0] <= 2 ? "dot" : "dash") : "line" };
+    return { name: e.label, color: e.color, style: s.band || s.points ? "box" : s.dash ? (s.dash[0] <= 2 ? "dot" : "dash") : "line" };
   });
   toggles.forEach((t) => {
     const idxs = sers.map((s, i) => (s.toggle === t.name ? i + 1 : -1)).filter((i) => i > 0);
@@ -272,8 +278,14 @@ function route() {
   let [tab, sub] = (location.hash || "#home").slice(1).split("/");
   if (LEGACY[tab]) [tab, sub] = LEGACY[tab];
   if (!TITLES[tab]) tab = "home";
-  if (sub && tab === "health") S.health = sub;
-  if (sub && tab === "noise") S.noise = sub;
+  if (isVibe()) {
+    if (sub && tab === "health") S.vHealth = sub;
+    if (sub && tab === "signals") S.vIn = sub;
+    if (sub && tab === "noise") S.vImu = sub;
+  } else {
+    if (sub && tab === "health") S.health = sub;
+    if (sub && tab === "noise") S.noise = sub;
+  }
   S.tab = tab;
   render();
 }
@@ -284,11 +296,11 @@ function render(keep = false) {
   const y = scrollY;
   live.forEach(({ u, ro }) => { ro.disconnect(); u.destroy(); });
   live = [];
-  $("#title").textContent = TITLES[tab];
+  $("#title").textContent = (isVibe() ? VTITLES : TITLES)[tab];
   document.querySelectorAll(".tabbar a").forEach((a) => a.classList.toggle("active", a.dataset.tab === tab));
   main.innerHTML = "";
   if (changed) { main.style.animation = "none"; void main.offsetWidth; main.style.animation = ""; }
-  VIEWS[tab](main);
+  (isVibe() && VVIEWS[tab] ? VVIEWS : VIEWS)[tab](main);
   if (changed && !keep) scrollTo(0, 0); else scrollTo(0, y);
   lastTab = tab;
 }
@@ -451,9 +463,12 @@ const VIEWS = {
   learn(main) {
     const book = '<svg viewBox="0 0 24 24"><path d="M5 19V5.5A2.5 2.5 0 0 1 7.5 3H19v14H7.5A2.5 2.5 0 0 0 5 19.5 2.5 2.5 0 0 0 7.5 22H19v-5"/></svg>';
     const gyro = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4v16M4 12h16"/></svg>';
+    const wave = '<svg viewBox="0 0 24 24"><path d="M2 12h3l2-6 3 12 3-9 2 6 2-3h5"/></svg>';
     add(main, `<div class="list">
       <a class="row" href="learn/noise_test_guide.html"><span class="ic blue">${book}</span><span class="body"><div class="t">The static noise test</div>
         <div class="d">Procedure, units (°/√h, the √2 trap), Allan variance math, every noise term and its other names, IEEE references</div></span>${chev}</a>
+      <a class="row" href="learn/random_vibe_guide.html"><span class="ic green">${wave}</span><span class="body"><div class="t">The random vibration test</div>
+        <div class="d">Profiles and grms math (dB/octave), Gaussian statistics, tolerances and DOF, fixture transmissibility and Miles' equation, VRE and g² sensitivity, aliasing, standards</div></span>${chev}</a>
       <a class="row" href="learn/mems_gyro_primer.html"><span class="ic orange">${gyro}</span><span class="body"><div class="t">MEMS gyroscope primer</div>
         <div class="d">Input, drive and output axes; the proof mass; comb drives; Coriolis equations; error sources; IPG vs. OPG</div></span>${chev}</a>
     </div>`);
@@ -462,6 +477,11 @@ const VIEWS = {
     add(main, `<div class="list">${el.map((e, i) => `<div class="row"><span class="ic ${["blue", "orange", "green"][i]}">${e.axis}</span>
       <span class="body"><div class="t">${e.axis} axis: ${e.type} (chip ${esc(e.chip || "")})</div><div class="d">${esc(e.note || "")}</div></span></div>`).join("")}</div>`);
     add(main, '<div class="section-label">Figures</div>');
+    if (isVibe()) {
+      add(main, `<div class="card"><img class="figure" src="learn/figures/vibe_profiles.png" alt="NAVMAT and GEVS random vibration profiles"></div>`);
+      add(main, `<div class="grid2"><div class="card"><img class="figure" src="learn/figures/sdof_transmissibility.png" alt="SDOF transmissibility for several Q"></div>
+        <div class="card"><img class="figure" src="learn/figures/vibe_aliasing.png" alt="Vibration aliasing through the IMU output filter"></div></div>`);
+    }
     add(main, `<div class="card"><img class="figure" src="learn/figures/gyro_axes.png" alt="Axes of the in-plane and out-of-plane gyros"></div>`);
     add(main, `<div class="grid2"><div class="card"><img class="figure" src="learn/figures/combs.png" alt="Comb drive and differential sense comb"></div>
       <div class="card"><img class="figure" src="learn/figures/sense_response.png" alt="Sense-mode response: mode-split vs mode-matched"></div></div>`);
@@ -471,8 +491,10 @@ const VIEWS = {
       <p style="margin-top:0">This is a demonstration built from <b>simulated</b> data. No real sensor was measured. The simulation injects known
       noise (the answer key), so every estimate can be scored.</p>
       <p>Scenario <b>${esc(m.scenario)}</b>: ${esc(m.description)}</p>
-      <p>Site latitude ${m.site.latitude_deg}°, g = ${m.site.gravity_m_s2.toFixed(5)} m/s². ${esc(m.table.type)} rate table, zero heading ${m.table.zero_heading_deg}°.
-      Streams: IMU 1000 Hz, housekeeping 10 Hz, table truth 100 Hz.</p>
+      <p>${m.kind === "vibe" ? `Profile ${esc(m.profile.name)}, ${m.profile.grms.toFixed(2)} grms, one ${m.run_s} s run per axis on an electrodynamic shaker.
+      Streams: IMU ${m.rates_hz.imu} Hz, vibration DAQ (control + monitor accelerometers) ${m.rates_hz.vib_daq || 8000} Hz, housekeeping 10 Hz.`
+      : `Site latitude ${m.site.latitude_deg}°, g = ${m.site.gravity_m_s2.toFixed(5)} m/s². ${esc(m.table.type)} rate table, zero heading ${m.table.zero_heading_deg}°.
+      Streams: IMU 1000 Hz, housekeeping 10 Hz, table truth 100 Hz.`}</p>
       <p>Install: in Safari tap Share → Add to Home Screen. In Chrome, tap ⋮ → Install app.</p>
       <p style="margin-bottom:0">Source and method: <a href="https://github.com/Danroche97/imu_sim">github.com/Danroche97/imu_sim</a> · built ${esc(m.built_utc)}</p></div>`);
   },
@@ -606,7 +628,7 @@ function scorecard(main) {
       : "needs a multi-day record to show clearly (guide §5.4). Compare the 72 h run below."}
     <b>Mean residual</b> isn't the sensor bias, however long you record: in one static position it also absorbs fixture
     misalignment × g (0.5 mrad ≈ 490 µg on a horizontal accelerometer). A multi-position test separates them.</p></div>`);
-  if (DS.index.length > 1) compareRuns(add(main, '<section class="card"><h2>Run length</h2><div class="sub">Loading…</div></section>'));
+  if (DS.index.filter((d) => d.kind !== "vibe").length > 1) compareRuns(add(main, '<section class="card"><h2>Run length</h2><div class="sub">Loading…</div></section>'));
   for (const sensor of ["gyro", "accel"]) {
     const rows = D.results.filter((r) => r.sensor === sensor);
     const cls = (e) => e == null ? "" : Math.abs(e) < 10 ? "err-good" : Math.abs(e) < 35 ? "err-ok" : "err-bad";
@@ -623,7 +645,7 @@ function scorecard(main) {
 
 /** Side-by-side B and K errors for every dataset: the run-length lesson in one table. */
 async function compareRuns(card) {
-  const sets = await Promise.all(DS.index.map(async (d) => ({ d, data: await loadDS(d.id) })));
+  const sets = await Promise.all(DS.index.filter((d) => d.kind !== "vibe").map(async (d) => ({ d, data: await loadDS(d.id) })));
   const cls = (e) => e == null ? "" : Math.abs(e) < 10 ? "err-good" : Math.abs(e) < 35 ? "err-ok" : "err-bad";
   const rows = [];
   for (const term of ["B", "K"]) {
@@ -640,4 +662,292 @@ async function compareRuns(card) {
     <div class="table-wrap"><table><thead><tr><th>Channel</th><th>Term</th>${sets.map(({ d }) => `<th class="num">${esc(d.label)}</th>`).join("")}</tr></thead>
     <tbody>${rows.join("")}</tbody></table></div>
     ${about("<p>Bias instability is read on the floor at a few hundred seconds, so both runs cover it many times over. Rate random walk is read at 1–3 h, where a 6 h run holds only a handful of independent windows. Each run is a separate random realization, so errors also scatter by chance: the trend matters more than any single cell.</p>")}`;
+}
+
+// ================================================================== random vibration views
+Object.assign(S, { run: "Z", vHealth: "checks", vIn: "psd", vImu: "signals", vSensor: "accel" });
+const nanull = (a) => a.map((v) => (v == null || !isFinite(v) ? null : v));
+const shadeFull = (R) => { const f = R.schedule.find((s) => s.level_db === 0); return [f.t0_s, f.t1_s]; };
+/** Put several (x, y) curves on one sorted x grid (uPlot needs a shared x); y is null outside each curve's range. */
+function mergeX(curves) {
+  const x = [...new Set(curves.flatMap((c) => c.x))].sort((a, b) => a - b);
+  return { x, ys: curves.map((c) => {
+    const y = interp(c.x, c.y, x), lo = c.x[0], hi = c.x[c.x.length - 1];
+    return x.map((v, i) => (v < lo || v > hi ? null : y[i]));
+  }) };
+}
+/** Step trace of the per-segment mean shift (from the level table) on the display time grid. */
+function segMeans(R, t, k, gyro = false) {
+  return t.map((v) => {
+    const i = R.schedule.findIndex((s) => v >= s.t0_s && v < s.t1_s);
+    if (i < 0) return null;
+    const l = R.levels[i];
+    return gyro ? l.d_gyro_dph[k] : l.d_accel_ug[k] / 1e3;
+  });
+}
+function runSeg(main, extra = "") {
+  return seg(main, AXES.map((a) => [a, `${a} run`]), S.run, (v) => { S.run = v; rerender(); }, extra);
+}
+const stat = (k, v, u = "") => `<div class="stat"><div class="k">${k}</div><div class="v">${v}<small>${u}</small></div></div>`;
+const tcls = (est, tru, tol = 10) => tru == null || tru === 0 ? "" : Math.abs(100 * (est / tru - 1)) < tol ? "err-good" : Math.abs(100 * (est / tru - 1)) < 35 ? "err-ok" : "err-bad";
+
+const VVIEWS = {
+  // ---------------------------------------------------------------- home
+  home(main) {
+    const m = D.meta, C = D.checks, Rz = D.runs.Z, R = D.runs[S.run];
+    const nPass = C.filter((c) => c.status === "PASS").length, nWarn = C.filter((c) => c.status === "WARN").length;
+    const hero = add(main, `<div class="hero">
+      <a class="status" href="#health/checks"><div class="big">${nPass}/${C.length}</div>
+        <div class="txt">Checks passed${nWarn ? ` · ${nWarn} warnings` : ""}<span>Input tolerance, Gaussian drive, rectification, shift …</span></div>${chev}</a>
+      <div class="hero-sub">Random vibration test of the simulated MEMS IMU: ${esc(m.profile.name)} profile, 20–2000 Hz, ${m.profile.grms.toFixed(2)} grms,
+      one run per axis on a shaker. Step up −12/−9/−6/−3 dB, ${m.run_s ? "300 s" : ""} at full level, with quiet records before and after.</div></div>`);
+    if (nPass < C.length) hero.querySelector(".status").style.cssText = "background:transparent;border:1px solid var(--warn);color:var(--warn)";
+    runSeg(main, "sm");
+    const grid = add(main, '<div class="tgrid"></div>');
+    const tcard = (href, title, sub, foot = "") => add(grid, `<a class="tcard" href="${href}">
+      <div class="tc-head"><b>${title}</b>${chev}</div><div class="tc-sub">${sub}</div><div class="mini"></div>${foot}</a>`);
+    const kv = (k, v, u) => `<div class="kv"><span class="k">${k}</span><span class="v">${v}<small>${u}</small></span></div>`;
+    const ref = css("--text2");
+
+    let c = tcard("#signals/psd", "Input spectrum", `${S.run} run: control PSD vs the profile`,
+      `<div class="tc-foot">${kv("Control", R.input.grms_ctrl.toFixed(2), "grms")}${kv("Lines in tol.", R.input.pct_lines_in_tol.toFixed(0), "%")}</div>`);
+    plot($(".mini", c), { mini: true, x: R.input.f, logx: true, logy: true, yrange: [1e-4, 0.2],
+      series: [{ label: "ref", data: R.input.ref, color: ref, dash: [5, 3], width: 1.2 }, { label: "ctrl", data: R.input.ctrl, color: color(0), width: 1.4 }] });
+
+    c = tcard("#signals/level", "Level schedule", "grms at the table and at the IMU",
+      `<div class="tc-foot">${kv("At IMU", R.trans.grms_mon.toFixed(2), "grms")}${kv("Fixture gain", "+" + R.trans.amplification_pct.toFixed(0), "%")}</div>`);
+    plot($(".mini", c), { mini: true, x: R.timeline.t,
+      series: [{ label: "ctrl", data: R.timeline.ctrl, color: color(0), width: 1.2 }, { label: "mon", data: R.timeline.mon, color: color(1), width: 1.2 }] });
+
+    const j = AXES.indexOf(S.run);
+    c = tcard("#noise/signals", "Rectification", `${S.run} accel, ${R.means.avg_s} s means: the bias steps up with the level`,
+      `<div class="tc-foot">${AXES.map((a, k) => kv(`VRE ${a}`, D.runs[a].rect.accel_vre[k].toFixed(1), "µg/g²")).join("")}</div>`);
+    plot($(".mini", c), { mini: true, x: R.means.t, series: [{ label: "accel", data: R.means.accel_mg[j], color: color(j), width: 1.2 },
+      { label: "segment", data: segMeans(R, R.means.t, j), color: css("--text"), width: 1.6 }] });
+
+    c = tcard("#noise/spectra", "Gyros under vibration", "Z run: IPG gyros pick up board-Z vibration",
+      `<div class="tc-foot">${[0, 1].map((k) => kv(`g² sens. ${AXES[k]}`, Rz.rect.gyro_g2[k].toFixed(2), "°/h/g²")).join("")}</div>`);
+    plot($(".mini", c), { mini: true, x: Rz.resp.f, logx: true, logy: true,
+      series: [0, 1].flatMap((k) => [{ label: "q", data: Rz.resp.gyro_quiet[k], color: color(k), dash: [3, 3], width: 1 },
+        { label: "v", data: Rz.resp.gyro_vibe[k], color: color(k), width: 1.3 }]) });
+
+    c = tcard("#signals/fixture", "Fixture", "Transmissibility: monitor / control",
+      `<div class="tc-foot">${kv("fn", R.trans.fn_fit.toFixed(0), "Hz")}${kv("Q", R.trans.Q_fit.toFixed(1), "")}</div>`);
+    plot($(".mini", c), { mini: true, x: R.trans.f, logx: true, logy: true,
+      series: [{ label: "fit", data: R.trans.fit, color: ref, dash: [5, 3], width: 1 }, { label: "H1", data: nanull(R.trans.mag), color: color(1), width: 1.6 }] });
+
+    const sc = scoreRows();
+    const good = sc.filter((r) => r.cls === "err-good").length;
+    add(grid, `<a class="tcard" href="#noise/score"><div class="tc-head"><b>Scorecard</b>${chev}</div>
+      <div class="tc-sub">Measured vibration coefficients vs. the simulation's answer key</div>
+      <div class="bignum">${good}<small> / ${sc.length} within 10 %</small></div>
+      <div class="tc-sub">The pre/post shift is the hard one: the sensor's own drift is as big as the limit.</div></a>`);
+    add(grid, `<a class="tcard" href="learn/random_vibe_guide.html"><div class="tc-head"><b>How it works</b>${chev}</div>
+      <div class="tc-sub">The random vibration guide: profiles, grms math, statistics, VRE, standards</div>
+      <img class="thumb" src="learn/figures/vibe_profiles.png" alt="Random vibration profiles"></a>`);
+  },
+
+  // ---------------------------------------------------------------- health
+  health(main) {
+    seg(main, [["checks", "Checks"], ["levels", "Levels"], ["thermal", "Thermal"]], S.vHealth,
+      (v) => { S.vHealth = v; history.replaceState(null, "", `#health/${v}`); rerender(); });
+    if (S.vHealth === "thermal") {
+      runSeg(main, "sm");
+      const T = D.runs[S.run].temps;
+      chartCard(main, "Temperatures", `°C · ${S.run} run · die sensors and board`, {
+        x: T.t, xlabel: "seconds into run", xname: "t (s)", shadeX: shadeFull(D.runs[S.run]),
+        series: [...AXES.map((a, i) => ({ label: `gyro ${a}`, data: T[`gyro ${a}`], color: color(i), width: 1.4 })),
+          { label: "board", data: T.board, color: css("--ref"), dash: [6, 4], width: 1.2 }],
+      }, "<p>The IMU was powered for 2 h before the run, so it is thermally stable. The shaded span is full level. A shaker test in a real lab can warm the fixture; a step here that lines up with the vibration would confound the rectification measurement.</p>");
+      return;
+    }
+    if (S.vHealth === "levels") {
+      runSeg(main, "sm");
+      const R = D.runs[S.run], j = AXES.indexOf(S.run);
+      add(main, `<section class="card"><h2>Level table</h2><div class="sub">${S.run} run · steady part of every segment (first 5 s and last 1 s skipped)</div>
+        <div class="table-wrap"><table><thead><tr><th>Segment</th><th class="num">Control<br>grms</th><th class="num">Monitor<br>grms</th>
+        <th class="num">Accel ${S.run}<br>σ (mg)</th><th class="num">Δ accel ${S.run}<br>(µg)</th><th class="num">Δ gyro X/Y/Z<br>(°/h)</th></tr></thead>
+        <tbody>${R.levels.map((l) => `<tr><td>${esc(l.label)}</td><td class="num">${l.level_db == null ? "–" : l.grms_ctrl.toFixed(2)}</td>
+          <td class="num">${l.level_db == null ? "–" : l.grms_mon.toFixed(2)}</td><td class="num">${fmt(l.accel_std_mg[j], 3)}</td>
+          <td class="num">${l.d_accel_ug[j].toFixed(0)}</td><td class="num">${l.d_gyro_dph.map((v) => v.toFixed(1)).join(" / ")}</td></tr>`).join("")}</tbody>
+        </table></div>${about("<p>Each −3 dB step halves the PSD, so grms falls by √2 per step. Δ is the mean shift from the first quiet record. The accelerometer's Δ grows with grms², which is the signature of vibration rectification. The last row (quiet, after) is the pre/post shift.</p>")}</section>`);
+      return;
+    }
+    for (const a of AXES) {
+      const items = D.checks.filter((c) => c.run === a);
+      const p = items.filter((c) => c.status === "PASS").length;
+      add(main, `<div class="group-head"><span>${a} run · ${esc(D.runs[a].fixture)}</span><span style="${p < items.length ? "color:var(--warn)" : ""}">${p}/${items.length} pass</span></div>`);
+      add(main, `<div class="list">${items.map((c) => {
+        const ok = c.status === "PASS";
+        return `<div class="row"><span class="ic ${ok ? "" : "warn"}">${ok ? "✓" : c.status === "WARN" ? "!" : "✗"}</span><span class="body">
+          <div class="t">${esc(c.check)}${ok ? "" : ` <small style="color:var(--warn)">${c.status}</small>`}</div><div class="d">${esc(c.detail)}</div></span></div>`;
+      }).join("")}</div>`);
+    }
+  },
+
+  // ---------------------------------------------------------------- input verification
+  signals(main) {
+    seg(main, [["psd", "Spectrum"], ["level", "Level"], ["pdf", "PDF"], ["fixture", "Fixture"]], S.vIn,
+      (v) => { S.vIn = v; history.replaceState(null, "", `#signals/${v}`); rerender(); });
+    runSeg(main, "sm");
+    const R = D.runs[S.run], I = R.input, ref = css("--text2");
+    if (S.vIn === "level") {
+      const T = R.timeline;
+      chartCard(main, "grms vs time", "g · 1 s windows · shaded: full level", {
+        x: T.t, xlabel: "seconds into run", xname: "t (s)", shadeX: shadeFull(R),
+        series: [{ label: "control (table)", data: T.ctrl, color: color(0), width: 1.4 }, { label: "monitor (at IMU)", data: T.mon, color: color(1), width: 1.4 },
+          { label: "cross axes (rss)", data: T.cross, color: ref, width: 1.2 }],
+      }, `<p>Quiet, then −12, −9, −6, −3 dB for 60 s each, then 300 s at full level, then quiet again. Each 3 dB step multiplies grms by 1.41.
+        The monitor next to the IMU reads ${R.trans.grms_mon.toFixed(2)} grms while the controller holds the table at ${I.grms_ctrl.toFixed(2)}: the fixture amplifies the top of the band (see Fixture).</p>`);
+    } else if (S.vIn === "pdf") {
+      const P = R.pdf;
+      add(main, `<div class="stats">${stat("Kurtosis", P.kurtosis.toFixed(2), "(3 = Gaussian)")}${stat("Crest factor", P.crest_factor.toFixed(1), "peak/σ")}${stat("Skew", P.skewness.toFixed(3))}</div>`);
+      chartCard(main, "Amplitude distribution", "probability density vs acceleration / σ · control, full level", {
+        x: P.x, xlabel: "acceleration / σ", xname: "a/σ", logy: true, yrange: [1e-8, 1],
+        series: [{ label: "Gaussian", data: P.gauss, color: ref, dash: [6, 4], width: 1.2 }, { label: "measured", data: nanull(P.measured), color: color(0), points: true, size: 6 }],
+      }, `<p>A shaker controller makes Gaussian random vibration: the instantaneous acceleration is normally distributed with σ = grms.
+        On a log scale the Gaussian is a parabola, and the tails are where problems show: drive clipping cuts them off, impacts and rattles fatten them.
+        ±3σ is exceeded 0.27 % of the time, so a ${(P.n / 1e6).toFixed(1)} M-sample record reaches ±${P.crest_factor.toFixed(1)}σ. Judge sensor range against 5σ, not grms.</p>`);
+    } else if (S.vIn === "fixture") {
+      const Tr = R.trans, tru = R.truth;
+      add(main, `<div class="stats">${stat("fn (fit)", Tr.fn_fit.toFixed(0), "Hz")}${stat("Q (fit)", Tr.Q_fit.toFixed(1))}${stat("At the IMU", Tr.grms_mon.toFixed(2), `grms (+${Tr.amplification_pct.toFixed(0)} %)`)}</div>`);
+      chartCard(main, "Fixture transmissibility", "g/g · H1 = G<sub>xy</sub>/G<sub>xx</sub>, control → monitor · dashed = SDOF fit", {
+        x: Tr.f, xlabel: "frequency (Hz)", xname: "f (Hz)", logx: true, logy: true, yrange: [0.5, 20],
+        series: [{ label: "SDOF fit", data: Tr.fit, color: ref, dash: [6, 4], width: 1.2 }, { label: "measured", data: nanull(Tr.mag), color: color(1), width: 2 }],
+      }, `<p>The fixture is a mass on a spring: below its natural frequency it is rigid (|T| = 1), at f<sub>n</sub> it amplifies by about Q, above √2·f<sub>n</sub> it isolates.
+        Here the mode is above the 2 kHz test band${tru ? ` (truth ${tru.fixture_fn_hz} Hz, Q ${tru.fixture_Q})` : ""}, as fixture design aims for, but the rising skirt still adds ${Tr.amplification_pct.toFixed(0)} % to the grms the IMU sees.
+        The measured line stops at 2 kHz: above it there is no drive, so coherence drops and H1 means nothing. A mode inside the band would follow Miles' equation, grms ≈ √(π/2·f<sub>n</sub>·Q·P(f<sub>n</sub>)).</p>`);
+    } else {
+      add(main, `<div class="stats">${stat("Control", I.grms_ctrl.toFixed(2), `grms (${I.grms_err_pct >= 0 ? "+" : ""}${I.grms_err_pct.toFixed(1)} %)`)}${stat("In tolerance", I.pct_lines_in_tol.toFixed(0), "% of lines")}${stat("DOF", I.dof, `±${Math.max(-I.ci90_db[0], I.ci90_db[1]).toFixed(1)} dB (90 %)`)}</div>`);
+      const cx = I.cross_axes;
+      chartCard(main, "Control PSD vs profile", `g²/Hz · ${esc(D.meta.profile.name)} · band = tolerance (±3 dB below 500 Hz, ±6 dB above)`, {
+        x: I.f, xlabel: "frequency (Hz)", xname: "f (Hz)", logx: true, logy: true, yrange: [1e-6, 0.3],
+        series: [{ label: "tol hi", data: nanull(I.tol_hi), color: ref, band: "hi", key: "tolerance", alpha: 0.18 }, { label: "tol lo", data: nanull(I.tol_lo), color: ref, band: "lo", key: "tolerance" },
+          { label: "profile", data: nanull(I.ref), color: css("--text"), dash: [6, 4], width: 1.2 },
+          { label: `control ${S.run}`, data: I.ctrl, color: color(AXES.indexOf(S.run)), width: 2 },
+          ...cx.map((a, k) => ({ label: `cross ${a}`, data: I.cross[k], color: color(AXES.indexOf(a)), width: 1, toggle: "cross axes" }))],
+        toggles: [{ name: "tolerance", color: ref, style: "box" }, { name: "profile", color: css("--text"), style: "dash" },
+          { name: `control ${S.run}`, color: color(AXES.indexOf(S.run)), style: "line" }, { name: "cross axes", color: ref, style: "line" }],
+      }, `<p>The controller adjusts its drive line by line until the control accelerometer's PSD matches the profile. Between breakpoints the profile is a straight line on log-log axes:
+        +3 dB/octave means PSD ∝ f. grms is the square root of the area under the PSD: here ${I.grms_ref.toFixed(2)} grms, of which two thirds lies above 350 Hz.</p>
+        <p>The estimate is a Welch average (Δf = ${I.df_hz.toFixed(2)} Hz, ${I.n_averages} averages, ${I.dof} DOF), so each line carries a chi-square uncertainty of ±${Math.max(-I.ci90_db[0], I.ci90_db[1]).toFixed(1)} dB at 90 %.
+        Cross-axis motion is ${I.cross_pct.map((v) => v.toFixed(0)).join(" and ")} % of the drive axis.</p>`);
+    }
+  },
+
+  // ---------------------------------------------------------------- IMU response
+  noise(main) {
+    seg(main, [["signals", "Signals"], ["spectra", "Spectra"], ["frf", "FRF"], ["rect", "Rectify"], ["score", "Score"]], S.vImu,
+      (v) => { S.vImu = v; history.replaceState(null, "", `#noise/${v}`); rerender(); });
+    if (S.vImu === "score") return vscore(main);
+    const row = add(main, '<div class="seg-row"></div>');
+    seg(row, AXES.map((a) => [a, `${a} run`]), S.run, (v) => { S.run = v; rerender(); });
+    if (S.vImu !== "frf") seg(row, [["accel", "Accel"], ["gyro", "Gyro"]], S.vSensor, (v) => { S.vSensor = v; rerender(); });
+    const R = D.runs[S.run], j = AXES.indexOf(S.run), ref = css("--text2"), acc = S.vSensor === "accel";
+    if (S.vImu === "signals") {
+      const M = R.means;
+      chartCard(main, `${acc ? "Accelerometer" : "Gyro"} ${M.avg_s} s means`, `${acc ? "mg" : "°/h"} · change from the first quiet record · black = mean of each segment · shaded: full level`, {
+        x: M.t, xlabel: "seconds into run", xname: "t (s)", shadeX: shadeFull(R),
+        series: [...AXES.map((a, k) => ({ label: `${acc ? "accel" : "gyro"} ${a}`, data: (acc ? M.accel_mg : M.gyro_dph)[k], color: color(k), width: 1.4 })),
+          { label: `segment mean ${AXES[acc ? j : (S.run === "Z" ? 1 : 2)]}`, data: segMeans(R, M.t, acc ? j : (S.run === "Z" ? 1 : 2), !acc), color: css("--text"), width: 2 }],
+      }, acc ? `<p>The vibration averages to zero, but the accelerometer's mean does not: the ${S.run} channel steps up with every level and drops back when the shaker stops.
+          That's vibration rectification, a K<sub>2</sub>·grms² error from the sensor's square-law nonlinearity (${R.rect.accel_vre[j].toFixed(1)} µg/g² here).
+          The other two axes see only the 10 % cross-axis motion.</p>`
+        : `<p>On the Z run, the in-plane gyros (X, Y) shift by tens of °/h at full level: their out-of-plane sense mode feels board-Z acceleration, and its square rectifies (g² sensitivity).
+          On the X and Y runs the out-of-plane Z gyro is the one most exposed. The wander between steps is the gyro's own bias instability.</p>`);
+      const E = R.excerpt;
+      const imuOn = E.t_ms.map((t) => { const k = Math.round(t); return Math.abs(t - k) < 1e-6 && k < E.accel.length ? E.accel[k] : null; });
+      if (acc) chartCard(main, "100 ms of raw samples", `g · drive axis ${S.run} at t = ${E.at_s.toFixed(0)} s · monitor at 8 kHz vs IMU output at 1 kHz`, {
+        x: E.t_ms, xlabel: "milliseconds", xname: "t (ms)",
+        series: [{ label: "monitor (input)", data: E.mon, color: ref, width: 1 }, { label: `IMU accel ${S.run}`, data: imuOn, color: color(j), width: 1.8, spanGaps: true }],
+      }, "<p>The IMU's 300 Hz output filter removes most of the content above a few hundred hertz and delays what is left by about 1.5 ms. The rest of the input still reaches the sensing element and drives the nonlinear errors.</p>");
+      else chartCard(main, "100 ms of raw gyro samples", `°/h · minus quiet mean · ${S.run} run at t = ${E.at_s.toFixed(0)} s`, {
+        x: E.t_imu_ms, xlabel: "milliseconds", xname: "t (ms)",
+        series: AXES.map((a, k) => ({ label: `gyro ${a}`, data: E.gyro[k], color: color(k), width: 1.3 })),
+      }, "<p>Sample-level gyro output is dominated by white noise. The linear g-sensitivity adds a component that follows the vibration and averages out; the g² term adds a mean that does not.</p>");
+    } else if (S.vImu === "spectra") {
+      const P = R.resp;
+      if (acc) {
+        const mm = mergeX([{ x: P.f_mon, y: P.mon }, ...[0, 1, 2].map((k) => ({ x: P.f, y: P.accel_vibe[k] })), { x: P.f, y: P.accel_quiet[j] }]);
+        chartCard(main, "Accelerometer PSD", `g²/Hz · ${S.run} run · monitor (input) vs IMU output at full level · dashed = quiet`, {
+          x: mm.x, xlabel: "frequency (Hz)", xname: "f (Hz)", logx: true, logy: true, yrange: [1e-10, 1],
+          series: [{ label: `monitor ${S.run}`, data: mm.ys[0], color: ref, width: 1.2, spanGaps: true },
+            ...[0, 1, 2].map((k) => ({ label: `IMU ${AXES[k]}`, data: mm.ys[k + 1], color: color(k), width: k === j ? 2 : 1.1, spanGaps: true })),
+            { label: `IMU ${S.run} quiet`, data: mm.ys[4], color: css("--text"), dash: [5, 4], width: 1, spanGaps: true }],
+        }, `<p>The IMU follows the input up to its 300 Hz filter and stops at its 500 Hz Nyquist frequency. Below 20 Hz, where the shaker puts nothing, the IMU still shows a flat floor about 400× (26 dB) above the quiet record: <b>aliasing</b>.
+          Input near 1 kHz is only attenuated by about 44 dB by the 4th-order filter, and decimation to 1 kHz folds it onto DC. A steeper decimation filter would remove it.</p>`);
+      } else {
+        chartCard(main, "Gyro ASD", `°/h/√Hz · ${S.run} run · solid = full level, dashed = quiet`, {
+          x: P.f, xlabel: "frequency (Hz)", xname: "f (Hz)", logx: true, logy: true,
+          series: [0, 1, 2].flatMap((k) => [{ label: `gyro ${AXES[k]}`, data: P.gyro_vibe[k], color: color(k), width: 1.6 },
+            { label: `${AXES[k]} quiet`, data: P.gyro_quiet[k], color: color(k), dash: [4, 3], width: 1, toggle: "quiet", quiet: true }]),
+          toggles: [...AXES.map((a, k) => ({ name: `gyro ${a}`, color: color(k), style: "line" })), { name: "quiet", color: ref, style: "dash" }],
+        }, `<p>Where solid rises above dashed, vibration is getting into the gyro. On the Z run the in-plane gyros X and Y rise between 20 and 200 Hz: their linear g-sensitivity
+          (${R.gsens.g1_dph_per_g.map((v) => v.toFixed(1)).join(" / ")} °/h/g from the FRF) copies the vibration into the rate output. On the X and Y runs the out-of-plane Z gyro couples at about 20 °/h/g.</p>`);
+      }
+    } else if (S.vImu === "frf") {
+      const F = R.frf;
+      add(main, `<div class="stats">${stat("Group delay", F.delay_ms.toFixed(2), "ms")}${R.truth ? stat("Truth", R.truth.accel_delay_ms.toFixed(2), "ms") : ""}${stat("Output filter", "300", "Hz, 4th order")}</div>`);
+      chartCard(main, "Accelerometer frequency response", `dB · IMU accel ${S.run} / monitor ${S.run} (H1)`, {
+        x: F.f, xlabel: "frequency (Hz)", xname: "f (Hz)", logx: true, yrange: [-30, 5],
+        series: [{ label: "|H1|", data: nanull(F.mag_db), color: color(j), width: 2 }, { label: "−3 dB", data: F.f.map(() => -3), color: ref, dash: [4, 4], width: 1, quiet: true }],
+      }, "<p>The monitor accelerometer is the reference input, so H1 = G<sub>xy</sub>/G<sub>xx</sub> measures the IMU's own output filter: flat to 100 Hz, −3 dB at 300 Hz. Lines are shown only where coherence > 0.5: below 20 Hz there is no drive.</p>");
+      const lin = F.f.map((f) => -360 * f * F.delay_ms * 1e-3);
+      chartCard(main, "Phase", "degrees · dashed = pure delay fitted 40–160 Hz", {
+        x: F.f, xlabel: "frequency (Hz)", xname: "f (Hz)", logx: true,
+        series: [{ label: "phase", data: nanull(F.phase_deg), color: color(j), width: 2 }, { label: "pure delay", data: lin, color: ref, dash: [6, 4], width: 1.2 }],
+      }, "<p>A pure delay τ is a phase of −360°·f·τ. The slope at low frequency gives the filter's group delay, which matters when the IMU is fused with other sensors or used in a control loop. The IMU and the DAQ must share a time base for this to be meaningful.</p>");
+    } else {
+      const Rc = R.rect, x = [0, ...Rc.g2], xmax = Math.max(...Rc.g2);
+      const ys = acc ? Rc.d_accel_ug : Rc.d_gyro_dph, sl = acc ? Rc.accel_vre : Rc.gyro_g2, u = acc ? "µg" : "°/h";
+      const tr = R.truth ? (acc ? AXES.map((a, k) => (k === j ? R.truth.accel_vre_ug_per_g2 : 0)) : R.truth.gyro_g2_dph_per_g2) : null;
+      add(main, `<div class="stats">${AXES.map((a, k) => stat(`${acc ? "VRE" : "g² sens."} ${a}`, sl[k].toFixed(acc ? 1 : 2), `${u}/g²${tr ? ` (true ${tr[k]})` : ""}`)).join("")}</div>`);
+      chartCard(main, `${acc ? "Accelerometer" : "Gyro"} mean shift vs g²`, `${u} · ${S.run} run · one point per level · lines = slope through origin`, {
+        x, xlabel: `input g² at the IMU (monitor ${S.run} variance)`, xname: "g²",
+        series: AXES.flatMap((a, k) => [{ label: `${a}`, data: [null, ...ys.map((r) => r[k])], color: color(k), points: true, size: 9 },
+          { label: `${a} fit`, data: x.map((v) => v * sl[k]), color: color(k), width: 1.2, toggle: `${a}`, quiet: true }]),
+        toggles: AXES.map((a, k) => ({ name: a, color: color(k), style: "box" })),
+      }, acc ? `<p>For zero-mean vibration a, every odd term of the sensor's model averages out but a² does not: ⟨a²⟩ = σ². A square-law nonlinearity K<sub>2</sub> therefore shifts the mean by K<sub>2</sub>·σ².
+          Fitting the shift at each level against the monitor's σ² gives K<sub>2</sub> (the vibration rectification coefficient, µg/g²). Five levels spanning 16:1 also test that the law really is quadratic.</p>`
+        : `<p>A MEMS gyro's g² sensitivity rectifies the same way: Δω = G<sub>2</sub>·σ². On the Z run the in-plane gyros' out-of-plane sense axis is driven directly. The small terms on the other runs sit near the gyro's own drift over the run, so their points scatter.</p>`);
+    }
+  },
+};
+
+function scoreRows() {
+  const rows = [];
+  const push = (run, name, est, tru, unit, tol = 10) => rows.push({ run, name, est, tru, unit, cls: tcls(est, tru, tol) });
+  for (const a of AXES) {
+    const R = D.runs[a], T = R.truth, j = AXES.indexOf(a);
+    if (!T) continue;
+    push(a, `Accel VRE ${a}`, R.rect.accel_vre[j], T.accel_vre_ug_per_g2, "µg/g²");
+    push(a, "Fixture fn", R.trans.fn_fit, T.fixture_fn_hz, "Hz");
+    push(a, "Fixture Q", R.trans.Q_fit, T.fixture_Q, "");
+    push(a, "Accel delay", R.frf.delay_ms, T.accel_delay_ms, "ms");
+    AXES.forEach((g, k) => { if (T.gyro_g2_dph_per_g2[k] >= 0.25) push(a, `Gyro ${g} g² sens.`, R.rect.gyro_g2[k], T.gyro_g2_dph_per_g2[k], "°/h/g²"); });
+    AXES.forEach((g, k) => { if (T.gyro_g1_eff_dph_per_g[k] >= 15) push(a, `Gyro ${g} g-sens. (eff.)`, R.gsens.g1_dph_per_g[k], T.gyro_g1_eff_dph_per_g[k], "°/h/g"); });
+  }
+  return rows;
+}
+
+function vscore(main) {
+  const rows = scoreRows();
+  add(main, `<div class="card small"><b>Strong terms come out within a few percent. The pre/post shift doesn't, and that's the lesson.</b>
+    <p style="margin:6px 0 0" class="muted">The ramp gives five well-spread levels, so the rectification slopes are well determined.
+    The planted +80 µg accel Z shift after the Z run, though, is smaller than what the sensor's own bias drift does between the two quiet records
+    (1σ ≈ 50 µg), and the Y run shows −95 µg with no real shift at all. The 100 µg limit is inside 3σ of that noise, so the test can't resolve it: lengthen the quiet records or set the limit from the noise test.</p></div>`);
+  add(main, `<section class="card"><h2>Coefficients</h2><div class="sub">Estimate vs. answer key (only terms large enough to measure)</div><div class="table-wrap"><table>
+    <thead><tr><th>Run</th><th>Term</th><th class="num">Est.</th><th class="num">Truth</th><th class="num">Error</th></tr></thead>
+    <tbody>${rows.map((r) => `<tr><td>${r.run}</td><td>${esc(r.name)}<br><span class="small muted">${esc(r.unit)}</span></td>
+      <td class="num">${fmt(r.est, 3)}</td><td class="num">${fmt(r.tru, 3)}</td>
+      <td class="num ${r.cls}">${(Math.round(100 * (r.est / r.tru - 1)) || 0)}%</td></tr>`).join("")}</tbody></table></div>
+    ${about("<p>g-sens. (eff.) is the linear coupling the FRF actually measures: G<sub>1</sub> + 2·G<sub>2</sub>·g<sub>0</sub>, because the g² term multiplies the static 1 g of gravity too. On the vertical Z run that's 60 − 1.6 = 58.4 °/h/g for the in-plane gyros.</p>")}</section>`);
+  const fl = (a) => D.runs[a].shift.floor_1sigma;
+  add(main, `<section class="card"><h2>Pre/post shift</h2><div class="sub">Post minus pre, quiet records · ±1σ = drift of this sensor with no real shift</div><div class="table-wrap"><table>
+    <thead><tr><th>Run</th><th class="num">Accel X/Y/Z (µg)</th><th class="num">Gyro X/Y/Z (°/h)</th></tr></thead>
+    <tbody>${AXES.map((a) => { const s = D.runs[a].shift, t = D.runs[a].truth, ta = t ? t.accel_shift_ug.map((v, k) => (v ? `+${v} µg ${AXES[k]}` : "")).filter(Boolean) : [];
+      return `<tr><td>${a}<br><span class="small muted">truth: ${ta.length ? ta.join(", ") : "none"}</span></td>
+      <td class="num">${s.accel_ug.map((v) => v.toFixed(0)).join(" / ")}<br><span class="small muted">±${fl(a) ? fl(a).accel_ug.map((v) => v.toFixed(0)).join(" / ") : "–"}</span></td>
+      <td class="num">${s.gyro_dph.map((v) => v.toFixed(1)).join(" / ")}<br><span class="small muted">±${fl(a) ? fl(a).gyro_dph.map((v) => v.toFixed(1)).join(" / ") : "–"}</span></td>
+</tr>`; }).join("")}</tbody></table></div></section>`);
 }

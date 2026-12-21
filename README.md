@@ -6,15 +6,17 @@ This project simulates IMU lab tests and analyzes the results:
 - **per-sensor temperatures** and housekeeping data (10 Hz)
 - an **answer key** that holds every injected error, so an analysis can be scored against it
 
-**Demo app:** https://danroche97.github.io/imu_sim/ is a static viewer for the noise-test results and guides. It installs to a phone's Home Screen and works offline. It shows both runs (6 h and 72 h) with a switch at the top. It's built from `site/` by `python tools/build_site.py data/noise_test_6h data/noise_test_72h` (needs `npm install` in `tools/` for KaTeX) and served by GitHub Pages from the `main` branch (the root `index.html` redirects to `site/`).
+**Demo app:** https://danroche97.github.io/imu_sim/ is a static viewer for the test results and guides. It installs to a phone's Home Screen and works offline. A switch at the top picks the dataset: the 6 h and 72 h noise tests, or the random vibration test. It's built from `site/` by `python tools/build_site.py data/noise_test_6h data/noise_test_72h data/vibe_navmat` (needs `npm install` in `tools/` for KaTeX) and served by GitHub Pages from the `main` branch (the root `index.html` redirects to `site/`).
 
-Errors are added through a scenario JSON file, one term at a time. The first scenario is a 6-hour static noise test. The second is the same test run for 72 h, to show what record length buys (guide §5.4).
+Errors are added through a scenario JSON file, one term at a time. The first scenario is a 6-hour static noise test. The second is the same test run for 72 h, to show what record length buys (guide §5.4). The third is a random vibration test on a shaker (NAVMAT P-9492, 6.06 grms, one run per axis).
 
 ```
 pip install -r requirements.txt
 python -m imusim.generate scenarios/noise_test_6h.json -o data/noise_test_6h   # ~1 min, ~1 GB
 python -m imusim.generate scenarios/noise_test_72h.json -o data/noise_test_72h # ~18 min, ~10 GB
 python -m analysis.noise_report data/noise_test_6h                              # ~2 min -> report.txt, health/raw_rates/psd/adev.png
+python -m imusim.vibe scenarios/vibe_navmat.json -o data/vibe_navmat           # ~40 s, ~1.2 GB
+python -m analysis.vibe data/vibe_navmat                                        # ~30 s -> report.txt, vibe_input/response/rectification/checks.png
 python -m pytest -q tests
 ```
 
@@ -30,10 +32,13 @@ python -m pytest -q tests
 | `analysis/noise_report.py` | Runs the whole analysis: health checks, raw rates, PSD, ADEV, N/B/K fit, scoring against the answer key |
 | `analysis/health.py` | Downlink-frame sanity checks (counters, timing, status, temperatures, supply, \|f\| = g, \|ω\| ≈ Earth rate, table) |
 | `analysis/plots.py`, `analysis/filters.py` | Raw-rate/TMA, PSD and ADEV plots; triangular moving average, log-binned Welch PSD |
+| `imusim/vibe.py` | Random vibration: profile math (breakpoints, dB/oct, exact grms), Gaussian drive synthesis, fixture SDOF, IMU vibration model (K2, g and g² sensitivity, output filter, range), per-axis runs |
+| `analysis/vibe.py`, `analysis/vibe_plots.py` | Vibe analysis: input PSD vs tolerance, PDF/kurtosis, fixture H1 and SDOF fit, rectification fits, IMU PSD/ASD, accel FRF and delay, pre/post shift with its noise floor, checks |
 | `scenarios/*.json` | Test definitions |
 | `docs/noise_test_guide.md` | **Start here:** the noise-test procedure, Allan variance math, units, naming conventions, MEMS IPG/OPG notes, references |
+| `docs/random_vibe_guide.md` | The random vibration test: profiles and grms math, Gaussian statistics, tolerances and DOF, fixture transmissibility and Miles' equation, VRE and g² sensitivity, aliasing, standards |
 | `docs/mems_gyro_primer.md` | How the MEMS gyros work: input/drive/output axes, the proof mass, equations of motion, readout, error sources, IPG vs. OPG |
-| `site/`, `tools/build_site.py` | Demo PWA (uPlot charts, offline service worker); the builder exports `results.json`, renders the guides to HTML with KaTeX, and makes the icons |
+| `site/`, `tools/build_site.py` | Demo PWA (uPlot charts, offline service worker); the builder exports `site/data/<scenario>.json`, renders the guides to HTML with KaTeX, and makes the icons |
 | `docs/cots_imu.md` | Notes on building a real IMU from COTS parts to check this analysis against |
 
 ## Dataset contents (`data/<scenario>/`)
@@ -98,9 +103,24 @@ The same sensor and setup, run for 72 h. The flicker model's slowest process is 
 - **The mean residual gets worse with a longer run.** RRW makes the bias wander by about K·√T: ~17 °/h (gyro) and ~340 µg (accel Z) over 72 h. A static run characterizes noise, not bias.
 - Analysis of a 72 h record needs about 12 GB of RAM at peak. The code memory-maps the data and processes one channel at a time.
 
+## Scenario 3: `vibe_navmat` (results)
+Random vibration on a shaker: NAVMAT P-9492 (20–2000 Hz, 6.06 grms). Each axis run is quiet 300 s, then −12/−9/−6/−3 dB for 60 s each, then 300 s at full level, then quiet 300 s. Control and monitor accelerometers are recorded at 8 kHz (`vib_daq.bin`); the IMU outputs at 1 kHz. See `docs/random_vibe_guide.md`.
+
+| | X run | Y run | Z run | truth |
+|---|---|---|---|---|
+| Control grms / lines in tolerance | 6.06 / 100 % | 6.05 / 100 % | 6.06 / 100 % | 6.06 |
+| Monitor grms at the IMU (fixture gain) | 8.79 (+45 %) | 8.77 (+45 %) | 7.27 (+20 %) | |
+| Fixture fn / Q (SDOF fit) | 2200 / 8.0 | 2200 / 8.0 | 2600 / 10.0 | 2200/8, 2600/10 |
+| Accel VRE, drive axis (µg/g²) | 15.0 | 26.2 | 20.0 | 15 / 25 / 20 |
+| Accel group delay (ms) | 1.46 | 1.46 | 1.46 | 1.46 |
+
+- **Rectification is the headline.** The accelerometers' mean shifts by 1–2 mg at full level, and the in-plane gyros by ~40 °/h on the Z run (g² sensitivity 0.77 and 0.86 vs. 0.8 truth). The −12…0 dB levels give a five-point fit of shift vs. g².
+- **Aliasing.** The IMU's 300 Hz 4th-order output filter passes enough 1 kHz content to fold a ~1.4 mg/√Hz floor onto DC, about 20× the quiet noise.
+- **The pre/post shift can't be resolved at this limit.** The sensor's own drift between the quiet records is ~50 µg (1σ), so the planted +80 µg shift on accel Z is indistinguishable from noise and the check reports WARN.
+
 ## Roadmap (suggested order)
 1. **Multi-position static test** (6-position tumble or 12-point). Estimate accel bias, scale factor and misalignment, plus the true `C_PB`.
 2. **Rate-transfer test** (± rate steps on each axis). Estimate gyro scale factor, misalignment and g-sensitivity. This step adds lever-arm terms to `frames.ideal_imu`.
 3. **Thermal**: chamber ramps and soaks. Turn on the temperature coefficients and fit them using `imu_hk` temperatures.
-4. **Sensor-level effects**: quantization (integer output with LSB), SF nonlinearity and asymmetry, clipping, bandwidth and anti-alias filtering, vibration rectification.
+4. **Sensor-level effects**: quantization (integer output with LSB), SF nonlinearity and asymmetry. Clipping, anti-alias filtering and vibration rectification are now in the vibe scenario; next would be sine sweeps and shock.
 5. **Timing**: clock drift and jitter between the IMU and the table, dropped samples, status flags. Data from a real IMU will need all of these.

@@ -45,7 +45,16 @@ TRUTH_DTYPE = np.dtype([
     ("ambient_temp_c", "<f4"),     # lab air temperature outside chamber
 ])
 
-STREAMS = {"imu": IMU_DTYPE, "hk": HK_DTYPE, "truth": TRUTH_DTYPE}
+# Vibration DAQ stream (shaker controller rate, e.g. 8 kHz), 40 bytes/record
+VIB_DTYPE = np.dtype([
+    ("t_ns", "<u8"),               # same clock as IMU
+    ("seq", "<u4"),
+    ("status", "<u4"),             # bit0 drive on; bits 8-15 schedule segment index
+    ("ctrl_g", "<f4", (3,)),       # control accelerometer on the shaker / slip table, g, shaker axes
+    ("mon_g", "<f4", (3,)),        # monitor accelerometer on the fixture next to the IMU, g
+])
+
+STREAMS = {"imu": IMU_DTYPE, "hk": HK_DTYPE, "truth": TRUTH_DTYPE, "vib": VIB_DTYPE}
 
 UNITS = {
     "t_ns": "ns", "seq": "count", "status": "bitfield",
@@ -55,6 +64,7 @@ UNITS = {
     "outer_rate_dps": "deg/s", "inner_rate_dps": "deg/s",
     "outer_cmd_deg": "deg", "inner_cmd_deg": "deg",
     "chamber_temp_c": "degC", "ambient_temp_c": "degC",
+    "ctrl_g": "g", "mon_g": "g",
 }
 
 

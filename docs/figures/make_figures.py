@@ -153,3 +153,89 @@ fig.legend(handles, ["fixed stator", "moving rotor", "stator S+", "stator S−"]
            frameon=False, fontsize=9, labelcolor=TXT)
 fig.savefig(OUT / "combs.png", dpi=150)
 print("wrote", OUT / "combs.png")
+
+
+# ================================================================ random vibration guide figures
+import sys
+sys.path.insert(0, str(OUT.parents[1]))
+from imusim.vibe import profile_grms, profile_psd, sdof_transmissibility  # noqa: E402
+from scipy.signal import butter, sosfreqz  # noqa: E402
+
+GRID = "#e6e6e6"
+
+
+def vstyle(ax):
+    ax.grid(True, which="major", color=GRID, lw=0.8)
+    ax.grid(True, which="minor", color=GRID, lw=0.4, alpha=0.6)
+    for s_ in ("top", "right"):
+        ax.spines[s_].set_visible(False)
+    ax.tick_params(colors=TXT2, labelsize=9)
+
+
+# ---- profiles
+NAVMAT = [(20, 0.01), (80, 0.04), (350, 0.04), (2000, 0.007)]
+GEVS_Q = [(20, 0.026), (50, 0.16), (800, 0.16), (2000, 0.026)]
+GEVS_A = [(f, p / 2) for f, p in GEVS_Q]
+fig, ax = plt.subplots(figsize=(8.5, 4.6), constrained_layout=True)
+f = np.logspace(np.log10(20), np.log10(1999.99), 600)
+for bp, c, lab in ((GEVS_Q, C_DA, "GEVS component qualification"), (GEVS_A, C_DA, "GEVS acceptance (qual − 3 dB)"),
+                   (NAVMAT, C_IA, "NAVMAT P-9492 screening")):
+    ax.loglog(f, profile_psd(bp, f), color=c, lw=2 if "acc" not in lab else 1.2, ls="-" if "acc" not in lab else "--",
+              label=f"{lab}: {profile_grms(bp):.2f} grms")
+    if "acc" not in lab:
+        ax.plot(*np.array(bp).T, "o", color=c, ms=5)
+ax.annotate("+3 dB/oct", (34, 0.0105), color=C_IA, fontsize=9, rotation=17)
+ax.annotate("−3 dB/oct", (560, 0.017), color=C_IA, fontsize=9, rotation=-17)
+ax.annotate("+6 dB/oct", (26, 0.07), color=C_DA, fontsize=9, rotation=36)
+ax.annotate("−6 dB/oct", (1050, 0.09), color=C_DA, fontsize=9, rotation=-36)
+ax.set_xlim(15, 2500)
+ax.set_ylim(3e-3, 0.4)
+ax.set_xlabel("frequency (Hz)", color=TXT2)
+ax.set_ylabel("acceleration PSD (g²/Hz)", color=TXT2)
+ax.set_title("Random vibration profiles: straight lines on log-log axes between breakpoints", loc="left", fontsize=10.5, color=TXT)
+ax.legend(fontsize=8.5, frameon=False, loc="lower center")
+vstyle(ax)
+fig.savefig(OUT / "vibe_profiles.png", dpi=150)
+plt.close(fig)
+
+# ---- SDOF base-excitation transmissibility
+fig, ax = plt.subplots(figsize=(8.5, 4.4), constrained_layout=True)
+r = np.logspace(-1.3, 1, 800)
+for Q, c in ((2, C_OA), (10, C_IA), (30, C_DA)):
+    ax.loglog(r, np.abs(sdof_transmissibility(r, 1.0, Q)), color=c, lw=1.8, label=f"Q = {Q}  (ζ = {1 / (2 * Q):.3f}), peak √(1+Q²) = {np.sqrt(1 + Q ** 2):.1f}")
+ax.axvline(np.sqrt(2), color=TXT2, lw=0.8, ls=":")
+ax.text(np.sqrt(2) * 1.05, 0.12, "f = √2·fn: isolation starts", fontsize=8.5, color=TXT2)
+ax.axhline(1, color=TXT2, lw=0.8)
+ax.set_xlabel("frequency / natural frequency  (f / fn)", color=TXT2)
+ax.set_ylabel("|T| = response / base (g/g)", color=TXT2)
+ax.set_title("Fixture (SDOF) transmissibility: what the IMU sees vs what the table does", loc="left", fontsize=10.5, color=TXT)
+ax.legend(fontsize=8.5, frameon=False, loc="lower left")
+vstyle(ax)
+fig.savefig(OUT / "sdof_transmissibility.png", dpi=150)
+plt.close(fig)
+
+# ---- aliasing through a weak anti-alias filter
+fs_i, fs_o = 8000, 1000
+sos = butter(4, 300, fs=fs_i, output="sos")
+fa = np.linspace(1, 2500, 4000)
+_, h = sosfreqz(sos, worN=2 * np.pi * fa / fs_i)
+P_in = profile_psd(NAVMAT, fa)
+fig, ax = plt.subplots(figsize=(8.5, 4.4), constrained_layout=True)
+ax.semilogy(fa, P_in, color=C_DA, lw=1.4, label="input at the IMU (NAVMAT)")
+ax.semilogy(fa, P_in * np.abs(h) ** 2, color=C_IA, lw=1.8, label="after the 300 Hz 4th-order output filter")
+ax.fill_between(fa, 1e-12, P_in * np.abs(h) ** 2, where=fa > fs_o / 2, color=C_IA, alpha=0.15, lw=0,
+                label="energy above Nyquist: folds back into 0–500 Hz")
+for k in (1, 2):
+    ax.axvline(k * fs_o, color=TXT2, lw=0.8, ls=":")
+ax.axvline(fs_o / 2, color=TXT, lw=1)
+ax.text(fs_o / 2 + 15, 3e-1, "Nyquist 500 Hz", fontsize=8.5, color=TXT)
+ax.text(fs_o + 15, 3e-1, "1 kHz: aliases to DC", fontsize=8.5, color=TXT2)
+ax.set_xlim(0, 2500)
+ax.set_ylim(1e-9, 1)
+ax.set_xlabel("frequency (Hz)", color=TXT2)
+ax.set_ylabel("PSD (g²/Hz)", color=TXT2)
+ax.set_title("Why the output filter matters under vibration: 1 kHz output, 300 Hz 4th-order filter", loc="left", fontsize=10.5, color=TXT)
+ax.legend(fontsize=8.5, frameon=False, loc="lower left")
+vstyle(ax)
+fig.savefig(OUT / "vibe_aliasing.png", dpi=150)
+plt.close(fig)
