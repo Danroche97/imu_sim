@@ -43,6 +43,7 @@ def run(ds, nbins=3000):
     dseq = np.diff(seq)
     t_ns = np.asarray(imu["t_ns"], np.int64)
     dt_ms = np.diff(t_ns) / 1e6
+    del seq, t_ns                  # record-length int64 arrays: 2 GB each on a 72 h run
     n_exp = int(round(ds.meta["duration_s"] * fs))
     C.append(_check("IMU record count", len(imu) == n_exp, f"{len(imu):,} records, expected {n_exp:,}"))
     C.append(_check("IMU sequence continuity", bool(np.all(dseq == 1)),

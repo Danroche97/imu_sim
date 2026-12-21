@@ -71,9 +71,9 @@ class FlickerNoise:
 class TriadStochastic:
     """White + flicker + random walk for a 3-axis sensor (SI units)."""
 
-    def __init__(self, N, B, K, fs, rng):
+    def __init__(self, N, B, K, fs, rng, flicker_tau_max=1e5):
         self.white = WhiteNoise(N, fs, rng)
-        self.flicker = FlickerNoise(B, fs, rng)
+        self.flicker = FlickerNoise(B, fs, rng, tau_max=flicker_tau_max)
         self.rw = RandomWalk(K, fs, rng)
 
     def __call__(self, n):

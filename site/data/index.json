@@ -1,0 +1,19 @@
+{
+ "datasets": [
+  {
+   "id": "noise_test_6h",
+   "file": "noise_test_6h.json",
+   "label": "6 h",
+   "duration_s": 21600,
+   "title": "6-hour static noise test"
+  },
+  {
+   "id": "noise_test_72h",
+   "file": "noise_test_72h.json",
+   "label": "72 h",
+   "duration_s": 259200,
+   "title": "72-hour static noise test"
+  }
+ ],
+ "default": "noise_test_72h"
+}

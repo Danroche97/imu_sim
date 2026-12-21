@@ -86,8 +86,11 @@ def generate(scn: dict, out: Path, chunk_s: float = 600.0, verbose=True):
     thermal = ThermalModel(**th_cfg)
 
     gp, ap = gyro_params(scn["gyro"]), accel_params(scn["accel"])
-    gyro_noise = TriadStochastic(gp["N"], gp["B"], gp["K"], fs, rng_g)
-    accel_noise = TriadStochastic(ap["N"], ap["B"], ap["K"], fs, rng_a)
+    # The slowest flicker process must be much slower than the longest Allan tau (~T/5),
+    # or the bias-instability floor sags at long tau. Default 1e5 s suits runs up to ~1 day.
+    ftm = scn.get("noise_model", {}).get("flicker_tau_max_s", 1e5)
+    gyro_noise = TriadStochastic(gp["N"], gp["B"], gp["K"], fs, rng_g, flicker_tau_max=ftm)
+    accel_noise = TriadStochastic(ap["N"], ap["B"], ap["K"], fs, rng_a, flicker_tau_max=ftm)
 
     # ---------------- IMU stream (chunked)
     n_imu = int(round(T * fs))

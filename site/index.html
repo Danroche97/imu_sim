@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>IMU Noise Lab</title>
-<meta name="description" content="Demonstration of a 6-hour static noise test of a simulated MEMS IMU: health checks, raw rates, PSD, Allan deviation and noise parameters.">
+<meta name="description" content="Demonstration of 6-hour and 72-hour static noise tests of a simulated MEMS IMU: health checks, raw rates, PSD, Allan deviation and noise parameters.">
 <meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -20,7 +20,8 @@
 <body class="app">
 <header class="appbar">
   <h1 id="title">IMU Noise Lab</h1>
-  <span class="badge" title="All data in this app is simulated">SIMULATED</span>
+  <div class="seg dsw" id="dsw" hidden aria-label="Run length"></div>
+  <span class="badge" title="All data in this app is simulated"><span class="long">SIMULATED</span><span class="short">SIM</span></span>
 </header>
 <main id="app"><div class="loading"><div class="spinner"></div>Loading results…</div></main>
 <nav class="tabbar" aria-label="Sections">

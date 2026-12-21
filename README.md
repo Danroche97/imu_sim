@@ -6,13 +6,14 @@ This project simulates IMU lab tests and analyzes the results:
 - **per-sensor temperatures** and housekeeping data (10 Hz)
 - an **answer key** that holds every injected error, so an analysis can be scored against it
 
-**Demo app:** https://danroche97.github.io/imu_sim/ is a static viewer for the noise-test results and guides. It installs to a phone's Home Screen and works offline. It's built from `site/` by `python tools/build_site.py data/noise_test_6h` (needs `npm install` in `tools/` for KaTeX) and served by GitHub Pages from the `main` branch (the root `index.html` redirects to `site/`).
+**Demo app:** https://danroche97.github.io/imu_sim/ is a static viewer for the noise-test results and guides. It installs to a phone's Home Screen and works offline. It shows both runs (6 h and 72 h) with a switch at the top. It's built from `site/` by `python tools/build_site.py data/noise_test_6h data/noise_test_72h` (needs `npm install` in `tools/` for KaTeX) and served by GitHub Pages from the `main` branch (the root `index.html` redirects to `site/`).
 
-Errors are added through a scenario JSON file, one term at a time. The first scenario is a 6-hour static noise test.
+Errors are added through a scenario JSON file, one term at a time. The first scenario is a 6-hour static noise test. The second is the same test run for 72 h, to show what record length buys (guide §5.4).
 
 ```
 pip install -r requirements.txt
 python -m imusim.generate scenarios/noise_test_6h.json -o data/noise_test_6h   # ~1 min, ~1 GB
+python -m imusim.generate scenarios/noise_test_72h.json -o data/noise_test_72h # ~18 min, ~10 GB
 python -m analysis.noise_report data/noise_test_6h                              # ~2 min -> report.txt, health/raw_rates/psd/adev.png
 python -m pytest -q tests
 ```
@@ -84,6 +85,18 @@ What these results mean:
   - Horizontal accelerometer axes absorb fixture misalignment × g. A 0.5 mrad tilt gives about 500 µg, which is why the X estimate is 660 µg against a true bias of 150 µg.
   - The mean gyro output also wanders by several deg/h over 6 h because of RRW and flicker.
   - Separating bias from misalignment needs the multi-position test in the roadmap.
+
+## Scenario 2: `noise_test_72h` (results)
+The same sensor and setup, run for 72 h. The flicker model's slowest process is raised to 10⁶ s (`noise_model.flicker_tau_max_s`) so the bias-instability floor holds out to the longest τ.
+
+| | White noise (N) | Bias instability floor (B) | RRW (K) |
+|---|---|---|---|
+| Gyro, estimate vs. truth | within 0.1 % | within 1 % | X +4 %, Y −10 %, Z −30 % |
+| Accel, estimate vs. truth | within 0.1 % | within 7 % | X −7 %, Y −8 %, Z +26 % |
+
+- **RRW becomes observable.** Four of six channels land within ±10 %. Gyro Z and accel Z have the longest τ_K and would need ~110 h for ±10 % (guide §5.4).
+- **The mean residual gets worse with a longer run.** RRW makes the bias wander by about K·√T: ~17 °/h (gyro) and ~340 µg (accel Z) over 72 h. A static run characterizes noise, not bias.
+- Analysis of a 72 h record needs about 12 GB of RAM at peak. The code memory-maps the data and processes one channel at a time.
 
 ## Roadmap (suggested order)
 1. **Multi-position static test** (6-position tumble or 12-point). Estimate accel bias, scale factor and misalignment, plus the true `C_PB`.

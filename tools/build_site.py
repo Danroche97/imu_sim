@@ -1,9 +1,11 @@
 """Build the static demo site in site/ from a simulated dataset and the docs.
 
-    python tools/build_site.py data/noise_test_6h
+    python tools/build_site.py data/noise_test_6h data/noise_test_72h   # export datasets + rebuild
+    python tools/build_site.py --skip-data                              # pages / icons / index only
 
 Produces (all committed, so GitHub Pages only has to serve files):
-  site/data/results.json    compact, display-ready results (health, raw rates, PSD, ADEV, fit table)
+  site/data/<scenario>.json compact, display-ready results (health, raw rates, PSD, ADEV, fit table)
+  site/data/index.json      the datasets the app can switch between (every site/data/*.json present)
   site/learn/*.html         the noise-test guide and MEMS gyro primer, math pre-rendered with KaTeX
   site/icons/*.png          app icons for "Add to Home Screen"
   site/sw.js                cache version stamped from the content hash
@@ -101,6 +103,7 @@ def export(ds, tma_s=60.0, nb=1200):
     out["health"]["encoder"] = {"t": ttr, "outer_lo": r(eo_lo, 3), "outer_hi": r(eo_hi, 3),
                                 "inner_lo": r(ei_lo, 3), "inner_hi": r(ei_hi, 3)}
     print(f"  health {time.time() - t0:.0f} s")
+    del h, S                       # drop record-length health arrays before the per-channel work
 
     # ---- raw rates, PSD, ADEV, fit
     exp = ds.expected()
@@ -124,12 +127,19 @@ def export(ds, tma_s=60.0, nb=1200):
             cid, lab = f"{sensor}_{AX[i]}", ds.labels[sensor][i]
             x = np.asarray(ds.imu[sensor][:, i], np.float64)
             lo, hi, per = envelope(x, nb)
-            y, off = triangular_ma(x, ds.fs, tma_s)
-            centers = (np.arange(nb) + 0.5) * per
-            tma_c = np.interp(centers, np.arange(len(y)) + off, y, left=np.nan, right=np.nan)
+            # Display TMA from 1 s block means: the same boxcar-twice filter at 1 s steps, which is far
+            # finer than a display bin and avoids several record-length temporaries (2 GB each at 72 h).
+            bs = int(ds.fs)
+            nb1 = len(x) // bs
+            y, off = triangular_ma(x[:nb1 * bs].reshape(nb1, bs).mean(1), 1.0, tma_s)
+            centers = (np.arange(nb) + 0.5) * per                      # sample index of each display bin
+            tma_c = np.interp(centers / ds.fs, np.arange(len(y)) + off + 0.5, y, left=np.nan, right=np.nan)
+            # 2 s close-up: full-rate TMA on a local slice
             zt = np.arange(zn) / ds.fs
             zr = x[zoom0:zoom0 + zn]
-            ztma = y[zoom0 - off: zoom0 - off + zn]
+            pad = int(tma_s * ds.fs)
+            ys, offs = triangular_ma(x[zoom0 - pad: zoom0 + zn + pad], ds.fs, tma_s)
+            ztma = ys[pad - offs: pad - offs + zn]
             zs = 2  # every 2nd sample (500 per second) keeps the zoom panel light
             raw.append({"id": cid, "sensor": sensor, "label": lab, "unit": unit, "t": r(centers / ds.fs / 3600),
                         "lo": r(lo * sc), "hi": r(hi * sc), "tma": r(tma_c * sc, 6),
@@ -236,6 +246,22 @@ def build_icons():
         plt.close(fig)
 
 
+def build_index():
+    """List every exported dataset for the app's run-length switch; the longest is the default."""
+    sets = []
+    for p in sorted((SITE / "data").glob("*.json")):
+        if p.name == "index.json":
+            continue
+        m = json.loads(p.read_text())["meta"]
+        hrs = m["duration_s"] / 3600
+        sets.append({"id": m["scenario"], "file": p.name, "label": f"{hrs:g} h", "duration_s": m["duration_s"],
+                     "title": f"{hrs:g}-hour static noise test"})
+    sets.sort(key=lambda s: s["duration_s"])
+    (SITE / "data" / "index.json").write_text(json.dumps(
+        {"datasets": sets, "default": sets[-1]["id"] if sets else None}, indent=1))
+    print("datasets:", ", ".join(s["label"] for s in sets))
+
+
 def stamp_sw():
     h = hashlib.sha256()
     for p in sorted(SITE.rglob("*")):
@@ -247,14 +273,17 @@ def stamp_sw():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("dataset", type=Path)
-    ap.add_argument("--skip-data", action="store_true", help="only rebuild learn pages / icons")
+    ap.add_argument("datasets", type=Path, nargs="*", help="dataset folders to export (others already in site/data are kept)")
+    ap.add_argument("--skip-data", action="store_true", help="only rebuild learn pages / icons / index")
     a = ap.parse_args()
+    (SITE / "data").mkdir(parents=True, exist_ok=True)
     if not a.skip_data:
-        res = export(Dataset(a.dataset))
-        (SITE / "data").mkdir(parents=True, exist_ok=True)
-        (SITE / "data" / "results.json").write_text(json.dumps(res, separators=(",", ":"), allow_nan=False))
-        print(f"results.json {(SITE / 'data' / 'results.json').stat().st_size / 1e3:.0f} kB")
+        for d in a.datasets:
+            res = export(Dataset(d))
+            out = SITE / "data" / f"{res['meta']['scenario']}.json"
+            out.write_text(json.dumps(res, separators=(",", ":"), allow_nan=False))
+            print(f"{out.name} {out.stat().st_size / 1e3:.0f} kB")
+    build_index()
     build_learn()
     build_icons()
     stamp_sw()

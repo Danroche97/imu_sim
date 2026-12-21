@@ -1,0 +1,211 @@
+{
+  "name": "noise_test_72h",
+  "description": "Static noise test of a MEMS IMU (gyro triad = 2 in-plane gyros X/Y + 1 out-of-plane gyro Z): table parked at outer=0, inner=0 in a 25 C chamber for 72 h. Only stochastic noise + constant turn-on bias are active; all deterministic error terms are zero (temperatures are still recorded so later scenarios can enable thermal sensitivity).",
+  "seed": 20261221,
+  "duration_s": 259200,
+  "start_time_utc": "2026-12-21T00:00:00Z",
+  "noise_model": {
+    "flicker_tau_max_s": 1000000.0,
+    "note": "slowest flicker Gauss-Markov process; must exceed the longest Allan tau (T/5 = 51840 s here)"
+  },
+  "rates_hz": {
+    "imu": 1000,
+    "hk": 10,
+    "truth": 100
+  },
+  "site": {
+    "latitude_deg": 40.0,
+    "height_m": 300.0
+  },
+  "table": {
+    "zero_heading_deg": 37.25,
+    "profile": {
+      "type": "static",
+      "outer_deg": 0.0,
+      "inner_deg": 0.0
+    },
+    "encoder_noise_arcsec": 0.05,
+    "rate_noise_dps": 1e-05
+  },
+  "mounting": {
+    "nominal_C_PB": [
+      [
+        0,
+        1,
+        0
+      ],
+      [
+        1,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        -1
+      ]
+    ],
+    "fixture_misalignment_mrad": [
+      0.3,
+      -0.5,
+      0.8
+    ],
+    "lever_arm_P_m": [
+      0.02,
+      -0.015,
+      -0.05
+    ]
+  },
+  "thermal": {
+    "chamber_setpoint_c": 25.0,
+    "chamber_ripple_c": 0.05,
+    "chamber_ripple_period_s": 900,
+    "self_heating_c": 8.0,
+    "warmup_tau_s": 1200,
+    "temp_sensor_noise_c": 0.01,
+    "temp_quant_c": 0.0078125
+  },
+  "gyro": {
+    "technology": "MEMS Coriolis vibratory gyro (CVG): three separate single-axis chips mounted flat on one board; noise independent per chip",
+    "elements": [
+      {
+        "axis": "X",
+        "type": "IPG",
+        "design": "IPG",
+        "chip": "G1",
+        "note": "in-plane gyro: input axis in chip plane; drive in-plane, Coriolis/sense motion out-of-plane"
+      },
+      {
+        "axis": "Y",
+        "type": "IPG",
+        "design": "IPG",
+        "chip": "G2",
+        "note": "same IPG design as X, separate chip, rotated 90 deg on the board"
+      },
+      {
+        "axis": "Z",
+        "type": "OPG",
+        "design": "OPG",
+        "chip": "G3",
+        "note": "out-of-plane gyro: input axis normal to chip; separate design so all chips mount flat; drive and sense motion in-plane"
+      }
+    ],
+    "arw_deg_per_rt_hr": [
+      0.14,
+      0.15,
+      0.17
+    ],
+    "bias_inst_deg_per_hr": [
+      0.8,
+      1.0,
+      1.2
+    ],
+    "rrw_deg_per_hr_per_rt_hr": [
+      2.0,
+      2.5,
+      1.8
+    ],
+    "bias_deg_per_hr": [
+      12.3,
+      -8.7,
+      5.1
+    ],
+    "scale_factor_ppm": [
+      0,
+      0,
+      0
+    ],
+    "misalignment_urad": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0
+      ]
+    ],
+    "temp_coeff_deg_per_hr_per_c": [
+      0,
+      0,
+      0
+    ],
+    "g_sens_deg_per_hr_per_g": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0
+      ]
+    ]
+  },
+  "accel": {
+    "vrw_m_per_s_per_rt_hr": [
+      0.03,
+      0.028,
+      0.035
+    ],
+    "bias_inst_ug": [
+      15,
+      20,
+      25
+    ],
+    "rrw_ug_per_rt_hr": [
+      30,
+      25,
+      40
+    ],
+    "bias_ug": [
+      150,
+      -220,
+      90
+    ],
+    "scale_factor_ppm": [
+      0,
+      0,
+      0
+    ],
+    "misalignment_urad": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0
+      ]
+    ],
+    "temp_coeff_ug_per_c": [
+      0,
+      0,
+      0
+    ]
+  },
+  "hk": {
+    "supply_v": 5.0,
+    "supply_noise_v": 0.002
+  }
+}

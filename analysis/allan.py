@@ -16,13 +16,19 @@ def oadev(x, fs, m=None):
     n = x.size
     if m is None:
         m, _ = tau_grid(n, fs)
-    theta = np.concatenate([[0.0], np.cumsum(x - x.mean())]) / fs
+    # theta = [0, cumsum(x - mean)] / fs, built in place (one record-length array, not three)
+    theta = np.empty(n + 1)
+    theta[0] = 0.0
+    theta[1:] = x
+    theta[1:] -= x.mean()
+    np.cumsum(theta, out=theta)
+    theta /= fs
     tau = m / fs
     adev = np.empty(m.size)
     nterm = n + 1 - 2 * m
     for j, mj in enumerate(m):
         d = theta[2 * mj:] - 2 * theta[mj:-mj] + theta[:-2 * mj]
-        adev[j] = np.sqrt(np.mean(d * d) / (2 * tau[j] ** 2))
+        adev[j] = np.sqrt((d @ d) / d.size / (2 * tau[j] ** 2))   # dot: no n-length temporary
     return tau, adev, nterm
 
 

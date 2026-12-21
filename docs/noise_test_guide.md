@@ -46,7 +46,7 @@ Steps follow the spirit of IEEE 952 / 1293 / 1554. Each one says why.
 | 3 | **Power on and warm up.** Record from power-on, but plan to exclude the warm-up from the noise analysis (typically until die temperatures are flat; ~1 h in our scenario). | Self-heating drifts the bias. Keep it in the file because it's useful later for thermal modelling. Keep it out of the Allan analysis. |
 | 4 | **Record raw data at the full output rate** (1 kHz here), with no software decimation or filtering. Document any filter inside the sensor (digital low-pass, sinc, bandwidth). | Short-τ Allan values reveal white noise and quantization. Hidden filters bend the curve and bias the N estimate. |
 | 5 | **Log integrity data:** sample counter, status word, timestamps. | Dropped or duplicated samples corrupt the cumulative sum that Allan variance is built on. |
-| 6 | **Duration:** at least ~10× the longest averaging time τ you need to estimate (see [§5.4](#54-how-long-to-record-confidence)). Bias instability usually needs hours; rate random walk usually needs a day or more. | The number of independent clusters at a given τ sets the confidence of that point. |
+| 6 | **Duration:** at least ~10× the longest averaging time τ you need to estimate (see [§5.4](#54-how-long-to-run-the-test)). Bias instability usually needs hours; rate random walk usually needs a day or more. | The number of independent clusters at a given τ sets the confidence of that point. |
 | 7 | **Also log context:** supply voltage, ambient temperature, table encoder angles. | Correlating them against residuals tells you whether a feature in the Allan plot comes from the sensor or from the lab. |
 | 8 | **Repeat** across power cycles and, ideally, across several units. | One run is one realization of a random process. Specs come from distributions over runs and units. |
 
@@ -183,24 +183,102 @@ The kernel $\sin^4(\pi f\tau)/(\pi f\tau)^2$ is the band-pass filter from §4. P
 
 **Every noise type is therefore a straight line of a known slope on a log-log ADEV plot.** Every formula in §6 is this integral evaluated for one $\alpha$.
 
-### 5.4 How long to record (confidence)
+### 5.4 How long to run the test
+
+The short answer: **it depends on which term you want, and how accurately.** Each noise term shows up at a different averaging time τ, and the record has to be many times longer than that τ.
+
+#### The confidence rule
 
 For non-overlapping clusters, IEEE 952 Annex C gives the relative 1σ error of one ADEV point as:
 
 ```math
-\delta(\tau) \approx \frac{1}{\sqrt{2\left(\frac{N}{m}-1\right)}}
+\delta(\tau) \approx \frac{1}{\sqrt{2\left(\frac{T}{\tau}-1\right)}}
 ```
 
-$N/m$ is the number of clusters that fit in the record. Overlapping estimates do somewhat better, but the trend is the same:
+$T/\tau$ is the number of clusters of length τ that fit in a record of length $T$. Overlapping estimates (§5.2) do somewhat better, but the trend is the same. Turned around, it says how long a record you need:
 
-| Clusters in record | Relative error of that ADEV point |
-|---|---|
-| 100 | ±7 % |
-| 20 | ±16 % |
-| 9 | ±25 % |
-| 5 | ±35 % |
+```math
+T \approx \tau\left(1 + \frac{1}{2\,\delta^2}\right)
+```
 
-This gives the rule of thumb: **record ≥ ~10× the longest τ you want to trust.** Our analysis stops at τ = T/5 (4320 s in 6 h), where only ~5 clusters remain. That's why the right-hand end of the plot wiggles.
+| Accuracy wanted at τ | Clusters needed | Record length |
+|---|---|---|
+| ±35 % | 5 | 5 τ |
+| ±25 % | 9 | 9 τ |
+| ±16 % | 20 | 20 τ |
+| ±10 % | 51 | 51 τ |
+| ±7 % | 100 | 100 τ |
+| ±5 % | 200 | 200 τ |
+
+This is where the rule of thumb **"record ≥ ~10× the longest τ you want to trust"** comes from: 10× gets you about ±25 %. Our analysis stops at τ = T/5, where only ~5 clusters remain. That's why the right-hand end of every ADEV plot wiggles.
+
+#### Where each term is read
+
+Write the model from §9 as $\sigma^2(\tau) = N^2/\tau + 0.4413\,B^2 + K^2\tau/3$ (with $N$ in units·√s and $K$ in units/√s). Setting neighbouring terms equal gives the τ where each one is visible:
+
+| Term | Read at | Formula | Typical MEMS |
+|---|---|---|---|
+| White noise $N$ (ARW/VRW) | τ = 1 s, anywhere on the −½ slope | — | seconds |
+| Bias instability $B$ | the bottom of the floor | $\tau_B \approx \sqrt{3}\,N/K$ | 100–1000 s |
+| Rate random walk $K$ | where the +½ slope is clearly above the floor (2×) | $\tau_K \approx 5.3\,B^2/K^2$ | 1–5 h |
+
+$\tau_B$ is the geometric mean of the two crossings: white meets the floor at $N^2/(0.4413B^2)$, and RRW meets it at $3 \cdot 0.4413\,B^2/K^2$. Their product doesn't depend on $B$, so the floor's centre is set only by the ratio $N/K$. A noisier sensor (bigger $N$) pushes the floor to longer τ. So does a more stable one (smaller $K$).
+
+$\tau_K$ is the real driver of test length. RRW has to rise *well above* the floor before the fit can separate it from bias instability. Just reaching the floor is not enough.
+
+#### Worked example: this repo's simulated IMU
+
+Plugging the scenario's true values into the formulas above:
+
+| Channel | Floor at $\tau_B$ | $B$ to ±10 % | $K$ visible at $\tau_K$ | $K$ to ±25 % | $K$ to ±10 % |
+|---|---|---|---|---|---|
+| gyro X (IPG) | 436 s | 6.2 h | 0.8 h | 8 h | 43 h |
+| gyro Y (IPG) | 374 s | 5.3 h | 0.8 h | 8 h | 43 h |
+| gyro Z (OPG) | 589 s | 8.4 h | 2.4 h | 21 h | 120 h |
+| accel X | 176 s | 2.5 h | 1.3 h | 12 h | 67 h |
+| accel Y | 198 s | 2.8 h | 3.4 h | 30 h | 173 h |
+| accel Z | 155 s | 2.2 h | 2.1 h | 19 h | 105 h |
+
+White noise needs only ~3 min for ±5 % on every channel. These numbers explain the 6 h results in §9: $N$ came out exact, $B$ within ~9 % (6 h is right at the edge), and $K$ was off by 50–100 %. The 72 h run (`scenarios/noise_test_72h.json`) puts every channel past its ±25 % point for $K$. Its results are summarized below.
+
+#### Practical tiers
+
+| Goal | Run length (after warm-up) | What you get |
+|---|---|---|
+| Quick look | 30 min – 1 h | ARW / VRW only |
+| Standard noise test | 6 – 8 h | ARW / VRW + bias instability to ~±10 % |
+| Usable RRW | 24 h | $K$ to about ±25 % on most axes |
+| Full characterization | 48 – 72 h | $K$ to about ±10–20 %; typical for MEMS data sheets |
+| Tactical / navigation grade | 1 – 2 weeks | their floors sit at τ of hours, so everything scales up |
+
+#### Things that get harder as the test gets longer
+
+- **Warm-up is extra.** Trim it (§8.1) and add it to the schedule. Here it's 48 min.
+- **Environment drift.** Over a day, the lab goes through a day/night temperature cycle, HVAC cycles, and day-time vibration (people, traffic, elevators). A temperature-sensitive sensor turns slow temperature drift into a slow bias drift, which looks exactly like RRW or rate ramp. Use a chamber, log temperatures, and check the |f| and temperature plots before trusting $K$.
+- **Data volume.** 40 B × 1000 Hz is 144 MB/h, about 3.5 GB/day. A 72 h run is ~10 GB, so the analysis must stream or memory-map the data (this repo memory-maps).
+- **Interruptions.** One power glitch or dropped USB packet ruins a long run. Check the counters (§8.1) and keep the longest *clean* span.
+- **Size the test from a pilot run.** Run 2–6 h first, read rough $N$, $B$, $K$, then use the formulas above to pick the length for the accuracy you need.
+
+#### What 72 h buys here
+
+The same simulated sensor, with the same true noise values, recorded for 72 h instead of 6 h (`scenarios/noise_test_72h.json`, with its own random seed). Errors are estimate vs. truth:
+
+| Channel | $B$, 6 h | $B$, 72 h | $K$, 6 h | $K$, 72 h |
+|---|---|---|---|---|
+| gyro X (IPG) | +9 % | +0.3 % | −47 % | +4 % |
+| gyro Y (IPG) | +4 % | +1 % | −100 % | −10 % |
+| gyro Z (OPG) | −7 % | −0.3 % | +33 % | −30 % |
+| accel X | −1 % | −4 % | −80 % | −7 % |
+| accel Y | −6 % | −5 % | −47 % | −8 % |
+| accel Z | −6 % | −7 % | −78 % | +26 % |
+
+Reading it:
+
+- **$K$ went from unusable to within ±10 % on four of six channels.** Gyro Z and accel Z are at −30 % and +26 %. Those are the two channels the table above says need the longest records, and each run is a single random draw, so a 1–2σ miss is expected. Pinning them to ±10 % would take the 105–120 h from the table.
+- **$B$ tightened on the gyros**, whose floors sit at longer τ. The accelerometer floors were already well covered at 6 h, so they just scatter within ±7 %.
+- **$N$ didn't change.** It converges in minutes either way.
+- **The mean residual got *worse*, not better.** This is not an analysis bug. Rate random walk makes the bias itself a random walk, so it wanders by roughly $K\sqrt{T}$: about 17 °/h for the gyros and about 340 µg for accel Z over 72 h. That's larger than the turn-on bias it's supposed to reveal. A longer static run measures the *noise* better, but it can't pin down "the" bias, because the bias isn't a constant. Use short-window averages, a multi-position test, or turn-on-to-turn-on repeatability (§10) instead.
+- The 72 h temperature plots also show the lab's 24 h ambient cycle, while the chamber holds the dies steady. In a real lab without a chamber, that cycle would leak into the bias and look like extra RRW.
 
 ---
 
@@ -579,7 +657,7 @@ So report the noise test's mean as "mean residual over this run, in this orienta
 - [ ] Raw full-rate data; internal filters and bandwidth documented
 - [ ] Sample counter checked for gaps before computing Allan variance
 - [ ] Only the mean removed. If you detrend, say so: it hides rate ramp and some RRW.
-- [ ] Record length ≥ 10× the longest τ reported; ≥ 24 h if K matters
+- [ ] Record length ≥ 10× the longest τ reported (±25 %); ≥ 24 h if K matters, 48–72 h to pin it down ([§5.4](#54-how-long-to-run-the-test))
 - [ ] Each estimate reported with its convention (IEEE B vs. Allan floor; one- vs. two-sided density), units, τ range and confidence
 - [ ] PSD inspected alongside ADEV for humps, lines and filter roll-off
 - [ ] Repeated over power cycles and units; spread reported, not one number

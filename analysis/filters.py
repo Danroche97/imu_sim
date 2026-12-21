@@ -35,6 +35,21 @@ def block_mean(x, nb):
     return np.asarray(x[:n], np.float64).reshape(-1, nb).mean(1)
 
 
+def _welch_blocked(x, fs, nperseg, block=32):
+    """Same result as welch(x - mean, nperseg, 50 % overlap), but averages `block` segments at a
+    time so memory stays bounded for multi-day records (scipy transforms all segments at once)."""
+    step = nperseg // 2
+    nseg = (len(x) - nperseg) // step + 1
+    mu = x.mean()
+    acc, f = 0.0, None
+    for k0 in range(0, nseg, block):
+        k1 = min(nseg, k0 + block)
+        sub = x[k0 * step:(k1 - 1) * step + nperseg] - mu
+        f, P = welch(sub, fs=fs, nperseg=nperseg, noverlap=step, detrend=False)
+        acc = acc + P * (k1 - k0)
+    return f, acc / nseg
+
+
 def psd_logbinned(x, fs, nperseg=2**20, per_decade=25):
     """One-sided Welch PSD (Hann, 50 % overlap), then averaged into log-spaced frequency bins.
 
@@ -43,7 +58,7 @@ def psd_logbinned(x, fs, nperseg=2**20, per_decade=25):
     """
     x = np.asarray(x, np.float64)
     nperseg = min(nperseg, 2 ** int(np.floor(np.log2(len(x) / 8))))
-    f, P = welch(x - x.mean(), fs=fs, nperseg=nperseg, detrend=False)
+    f, P = _welch_blocked(x, fs, nperseg)
     f, P = f[1:-1], P[1:-1]                      # drop DC and the (un-doubled) Nyquist bin
     edges = np.logspace(np.log10(f[0]), np.log10(f[-1]), int(np.log10(f[-1] / f[0]) * per_decade) + 2)
     idx = np.digitize(f, edges)

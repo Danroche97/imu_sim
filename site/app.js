@@ -1,4 +1,4 @@
-/* IMU Noise Lab — app shell over site/data/results.json (built by tools/build_site.py). Charts: uPlot. */
+/* IMU Noise Lab — app shell over site/data/<dataset>.json (built by tools/build_site.py). Charts: uPlot. */
 "use strict";
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -7,16 +7,44 @@ const AXES = ["X", "Y", "Z"];
 const TITLES = { home: "IMU Noise Lab", health: "Health", signals: "Signals", noise: "Noise", learn: "Learn" };
 const LEGACY = { overview: ["home"], allan: ["noise", "allan"], spectrum: ["noise", "psd"], results: ["noise", "score"] };
 
-let D = null;           // results.json
+let D = null;           // the selected dataset's results
+const DS = { index: [], data: {}, cur: null };
 let live = [];          // mounted charts
 let lastTab = null;
 const S = { tab: "home", health: "checks", noise: "allan", noiseSensor: "gyro", sigSensor: "gyro", sigAxis: 0, sigView: "full" };
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 
-fetch("data/results.json")
+async function loadDS(id) {
+  if (!DS.data[id]) {
+    const e = DS.index.find((d) => d.id === id);
+    DS.data[id] = await (await fetch(`data/${e.file}`)).json();
+  }
+  return DS.data[id];
+}
+async function pickDS(id) {
+  D = await loadDS(id);
+  DS.cur = id;
+  try { localStorage.setItem("dataset", id); } catch (e) { /* private mode */ }
+  document.querySelectorAll("#dsw button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === id));
+}
+fetch("data/index.json")
   .then((r) => r.json())
-  .then((d) => { D = d; route(); })
+  .then(async (idx) => {
+    DS.index = idx.datasets;
+    let saved = null;
+    try { saved = localStorage.getItem("dataset"); } catch (e) { /* private mode */ }
+    const first = DS.index.some((d) => d.id === saved) ? saved : idx.default;
+    const sw = $("#dsw");
+    sw.innerHTML = DS.index.map((d) => `<button data-v="${d.id}" aria-pressed="false" title="${esc(d.title)}">${esc(d.label)}</button>`).join("");
+    sw.hidden = DS.index.length < 2;
+    sw.addEventListener("click", async (e) => {
+      const b = e.target.closest("button");
+      if (b && b.dataset.v !== DS.cur) { await pickDS(b.dataset.v); render(true); }
+    });
+    await pickDS(first);
+    route();
+  })
   .catch(() => { $("#app").innerHTML = '<div class="loading">Could not load the results. Check your connection and reopen the app.</div>'; });
 
 window.addEventListener("hashchange", route);
@@ -38,8 +66,9 @@ function fmt(v, d = 4) {
 function tickLabel(x, log, d) {          // log axes tick 1..9 × 10^n: label decades only
   if (x == null) return "";
   if (!log) return fmt(x, d);
-  const e = Math.log10(x);
-  return Math.abs(e - Math.round(e)) < 1e-6 ? fmt(x, d) : "";
+  const e = Math.log10(x), k = Math.round(e);
+  if (Math.abs(e - k) > 1e-6) return "";
+  return k >= 5 || k <= -4 ? `1e${k}` : fmt(x, d);
 }
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 function interp(xs, ys, x) {
@@ -276,11 +305,12 @@ const VIEWS = {
     const good = scored.filter((r) => Math.abs(r.err_pct) < 10).length;
     const est = (s, t) => R.filter((r) => r.sensor === s && r.term === t);
 
+    const hrs = m.duration_s / 3600, long = hrs >= 48;
     const hero = add(main, `<div class="hero">
       <a class="status" href="#health/checks"><div class="big">${nPass}/${H.checks.length}</div>
         <div class="txt">Health checks passed<span>Counters, timing, temperatures, |f| = g …</span></div>${chev}</a>
-      <div class="hero-sub">6-hour static noise test of a simulated MEMS IMU: two in-plane gyros and one out-of-plane gyro,
-      plus 3 accelerometers, sampled at ${m.fs} Hz. Tap any card to explore.</div></div>`);
+      <div class="hero-sub">${hrs}-hour static noise test of a simulated MEMS IMU: two in-plane gyros and one out-of-plane gyro,
+      plus 3 accelerometers, sampled at ${m.fs} Hz. Tap any card to explore, or switch the run length at the top.</div></div>`);
     if (nPass < H.checks.length) hero.querySelector(".status").style.cssText = "background:transparent;border:1px solid var(--warn);color:var(--warn)";
 
     const grid = add(main, '<div class="tgrid"></div>');
@@ -319,7 +349,8 @@ const VIEWS = {
     add(grid, `<a class="tcard" href="#noise/score"><div class="tc-head"><b>Scorecard</b>${chev}</div>
       <div class="tc-sub">Estimated noise terms vs. the simulation's answer key</div>
       <div class="bignum">${good}<small> / ${scored.length} within 10 %</small></div>
-      <div class="tc-sub">White noise and bias instability are recovered well. Rate random walk needs a longer test than 6 h.</div></a>`);
+      <div class="tc-sub">${long ? `With ${hrs} h of data, rate random walk is estimable too. Compare with the 6 h run in the scorecard.`
+        : `White noise and bias instability are recovered well. Rate random walk needs a longer run: switch to 72 h at the top.`}</div></a>`);
 
     // Learn
     add(grid, `<a class="tcard" href="#learn"><div class="tc-head"><b>How it works</b>${chev}</div>
@@ -341,7 +372,7 @@ const VIEWS = {
     const row = add(main, '<div class="seg-row"></div>');
     seg(row, [["gyro", "Gyro"], ["accel", "Accel"]], S.sigSensor, (v) => { S.sigSensor = v; rerender(); });
     seg(row, AXES.map((a, i) => [i, a]), S.sigAxis, (v) => { S.sigAxis = +v; rerender(); });
-    seg(main, [["full", "Full 6 h"], ["wander", "Slow wander"], ["close", "2 s close-up"]], S.sigView, (v) => { S.sigView = v; rerender(); }, "sm");
+    seg(main, [["full", `Full ${D.meta.duration_s / 3600} h`], ["wander", "Slow wander"], ["close", "2 s close-up"]], S.sigView, (v) => { S.sigView = v; rerender(); }, "sm");
 
     const c = R.channels.find((x) => x.id === `${S.sigSensor}_${AXES[S.sigAxis]}`);
     const col = color(S.sigAxis), text = css("--text");
@@ -356,7 +387,7 @@ const VIEWS = {
       response is sinc², so its first sidelobe is −26.5 dB instead of −13.3 dB for a plain boxcar, and the average doesn't ring on noise.
       It leaves √(4/(3·T·f<sub>s</sub>)) of the white noise, about 15 % more than a boxcar of the same span.</p>`;
     if (S.sigView === "full") {
-      chartCard(main, `${esc(name)}: whole record`, `${c.unit} · min–max envelope of all 21.6 M samples, with the ${R.tma_s} s TMA`, {
+      chartCard(main, `${esc(name)}: whole record`, `${c.unit} · min–max envelope of all ${fmt(D.meta.duration_s * D.meta.fs / 1e6, 3)} M samples, with the ${R.tma_s} s TMA`, {
         x: c.t, xlabel: "hours since power-on", xname: "t (h)", yrange: yr,
         series: [{ label: "raw max", data: c.hi, color: col, band: "hi", key: "raw range", alpha: 0.3 },
           { label: "raw min", data: c.lo, color: col, band: "lo", key: "raw range" },
@@ -411,7 +442,7 @@ const VIEWS = {
         <p><b>slope −½</b>: white noise. Read N (ARW/VRW) where the line crosses τ = 1 s.<br>
         <b>flat floor</b>: bias instability (flicker). The floor sits at 0.664 × B.<br>
         <b>slope +½</b>: rate random walk. Read K at τ = 3 s on that line.</p>
-        <p>The right-hand end wiggles because only a few independent windows fit in 6 h. The fit (dotted) is a weighted least-squares fit of all three terms.</p>`);
+        <p>The right-hand end wiggles because only a few independent windows fit in ${D.meta.duration_s / 3600} h. The fit (dotted) is a weighted least-squares fit of all three terms.</p>`);
     }
     params(main, sensor);
   },
@@ -560,14 +591,22 @@ function params(main, sensor) {
   add(main, `<section class="card"><h2>Fitted noise terms</h2><div class="sub">Estimate, coloured by error vs. truth (green &lt; 10 %, amber &lt; 35 %, red beyond)</div>
     <div class="params"><div class="h"></div>${terms.map(([t, n]) => `<div class="h">${n}<br><span style="font-weight:500">${unit(t)}</span></div>`).join("")}
     ${AXES.map((a, i) => `<div class="ax"><span class="swatch" style="background:${color(i)}"></span>${a}</div>${terms.map(([t]) => cell(R.find((r) => r.term === t && r.label.startsWith(a)))).join("")}`).join("")}
-    </div>${about("<p><b>N</b> (white noise) is recovered to well under 1 %. <b>B</b> (bias instability) is within about 10 %: the floor is broad and only a few hours long. <b>K</b> (rate random walk) only rises above the floor after about an hour, so 6 h holds too few independent windows to pin it down. It needs a 24–72 h test.</p>")}</section>`);
+    </div>${about(D.meta.duration_s / 3600 >= 48
+      ? `<p><b>N</b> (white noise) converges in minutes. <b>B</b> (bias instability) is read on the floor at a few hundred seconds, which ${D.meta.duration_s / 3600} h covers many times over. <b>K</b> (rate random walk) only rises clearly above the floor after 1–3 h, so it needs a multi-day record. At ${D.meta.duration_s / 3600} h it lands within about ±25 % on every channel. See the guide's §5.4 for the run-length math.</p>`
+      : `<p><b>N</b> (white noise) is recovered to well under 1 %. <b>B</b> (bias instability) is within about 10 %: ${D.meta.duration_s / 3600} h is right at the edge for that. <b>K</b> (rate random walk) only rises clearly above the floor after 1–3 h, so ${D.meta.duration_s / 3600} h holds too few independent windows to pin it down. Switch to the 72 h run at the top to see it converge.</p>`)}</section>`);
 }
 
 function scorecard(main) {
-  add(main, `<div class="card small"><b>Two kinds of miss are expected, and that's the lesson.</b>
-    <p style="margin:6px 0 0" class="muted"><b>Rate random walk</b> needs 24–72 h of data to show clearly. <b>Mean residual</b> isn't the
-    sensor bias: in one static position it also absorbs fixture misalignment × g (0.5 mrad ≈ 490 µg on a horizontal accelerometer).
-    A multi-position test separates them.</p></div>`);
+  const hrs = D.meta.duration_s / 3600;
+  add(main, `<div class="card small"><b>${hrs >= 48 ? "What a long run fixes, and what it can't." : "Two kinds of miss are expected, and that's the lesson."}</b>
+    <p style="margin:6px 0 0" class="muted"><b>Rate random walk</b> ${hrs >= 48
+      ? `is now within reach: ${hrs} h holds enough hour-long windows to see the +½ slope rise above the floor. But the
+        <b>mean residual got worse</b>: RRW makes the bias itself wander by about K·√T (≈ 17 °/h for the gyros, ≈ 340 µg for
+        accel Z over ${hrs} h). A long static run measures noise, not bias.`
+      : "needs a multi-day record to show clearly (guide §5.4). Compare the 72 h run below."}
+    <b>Mean residual</b> isn't the sensor bias, however long you record: in one static position it also absorbs fixture
+    misalignment × g (0.5 mrad ≈ 490 µg on a horizontal accelerometer). A multi-position test separates them.</p></div>`);
+  if (DS.index.length > 1) compareRuns(add(main, '<section class="card"><h2>Run length</h2><div class="sub">Loading…</div></section>'));
   for (const sensor of ["gyro", "accel"]) {
     const rows = D.results.filter((r) => r.sensor === sensor);
     const cls = (e) => e == null ? "" : Math.abs(e) < 10 ? "err-good" : Math.abs(e) < 35 ? "err-ok" : "err-bad";
@@ -580,4 +619,25 @@ function scorecard(main) {
         <td class="num ${cls(r.err_pct)}">${icon(r.err_pct)}${r.err_pct == null ? "–" : (Math.round(r.err_pct) || 0) + "%"}</td></tr>`).join("")}</tbody>
       </table></div><div class="sub" style="margin-top:6px">✓ within 10 % · ~ within 35 % · ✗ outside</div></section>`);
   }
+}
+
+/** Side-by-side B and K errors for every dataset: the run-length lesson in one table. */
+async function compareRuns(card) {
+  const sets = await Promise.all(DS.index.map(async (d) => ({ d, data: await loadDS(d.id) })));
+  const cls = (e) => e == null ? "" : Math.abs(e) < 10 ? "err-good" : Math.abs(e) < 35 ? "err-ok" : "err-bad";
+  const rows = [];
+  for (const term of ["B", "K"]) {
+    for (const r of sets[0].data.results.filter((x) => x.term === term)) {
+      const cells = sets.map(({ data }) => {
+        const m = data.results.find((x) => x.sensor === r.sensor && x.term === term && x.label === r.label);
+        const e = m?.err_pct;
+        return `<td class="num ${cls(e)}">${e == null ? "–" : (Math.round(e) || 0) + "%"}</td>`;
+      }).join("");
+      rows.push(`<tr><td>${r.sensor} ${esc(r.label.split(" ")[0])}</td><td>${term === "B" ? "Bias inst." : "Rate RW"}</td>${cells}</tr>`);
+    }
+  }
+  card.innerHTML = `<h2>Run length</h2><div class="sub">Error vs. truth for the same sensor, recorded for different lengths</div>
+    <div class="table-wrap"><table><thead><tr><th>Channel</th><th>Term</th>${sets.map(({ d }) => `<th class="num">${esc(d.label)}</th>`).join("")}</tr></thead>
+    <tbody>${rows.join("")}</tbody></table></div>
+    ${about("<p>Bias instability is read on the floor at a few hundred seconds, so both runs cover it many times over. Rate random walk is read at 1–3 h, where a 6 h run holds only a handful of independent windows. Each run is a separate random realization, so errors also scatter by chance: the trend matters more than any single cell.</p>")}`;
 }
