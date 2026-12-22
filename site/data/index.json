@@ -23,6 +23,14 @@
    "label": "Vibe",
    "duration_s": 3420.0,
    "title": "Random vibration test (NAVMAT P-9492, 6.06 grms)"
+  },
+  {
+   "id": "thermal_steps",
+   "file": "thermal_steps.json",
+   "kind": "thermal",
+   "label": "Thermal",
+   "duration_s": 107928.0,
+   "title": "Thermal step test: calibration and check run"
   }
  ],
  "default": "noise_test_72h"

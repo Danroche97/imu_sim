@@ -1,0 +1,129 @@
+{
+  "name": "thermal_steps",
+  "description": "Thermal step test of the MEMS IMU (gyro triad = 2 in-plane gyros X/Y + 1 out-of-plane gyro Z) inside a thermal chamber on a 2-axis rate table. At every temperature plateau the IMU soaks, then runs 4 static positions (Z up/down, X up/down) and rate steps of +/-20, +/-100, +/-300 deg/s about the IMU Z, X (outer axis) and Y (inner axis). The 'cal' run is uncompensated and is used to fit thermal coefficients; the 'check' run uses different temperatures, a new power-on and the same sensor, and verifies the compensation.",
+  "start_time_utc": "2026-12-22T00:00:00Z",
+  "rates_hz": {"imu": 1000, "hk": 10, "truth": 100},
+  "site": {"latitude_deg": 40.0, "height_m": 300.0},
+
+  "runs": {
+    "cal": {
+      "seed": 20261222,
+      "start_c": 25,
+      "plateaus_c": [25, 10, -5, -20, -40, -30, -15, 0, 15, 30, 45, 60, 75, 85, 25],
+      "turn_on": false
+    },
+    "check": {
+      "seed": 20261229,
+      "start_c": 25,
+      "plateaus_c": [25, 5, -25, -35, -10, 20, 50, 80, 25],
+      "turn_on": true
+    }
+  },
+
+  "chamber": {
+    "ramp_c_per_min": 2.0,
+    "air_tau_s": 90,
+    "ripple_c": 0.1, "ripple_period_s": 600,
+    "soak_s": 3000,
+    "range_c": [-40, 85],
+    "note": "Soak is timed from the moment the chamber air reaches the setpoint. Five IMU thermal time constants (~600 s) leave < 0.1 C of lag."
+  },
+
+  "imu_thermal": {
+    "self_heating_c": 6.0,
+    "gyro_die_tau_s": [600, 630, 570], "accel_die_tau_s": [610, 620, 590], "board_tau_s": 480,
+    "gyro_die_offset_c": [0.0, 0.3, -0.2], "accel_die_offset_c": [0.5, 0.4, 0.6], "board_offset_c": -1.0,
+    "temp_sensor_noise_c": 0.01, "temp_quant_c": 0.0078125
+  },
+
+  "measure": {
+    "settle_s": 3,
+    "move_rate_dps": 60,
+    "static_s": 60,
+    "rate_s": 36,
+    "rates_dps": [20, 100, 300],
+    "positions": [
+      {"name": "Z up",   "inner_deg": 0},
+      {"name": "Z down", "inner_deg": 180},
+      {"name": "X up",   "inner_deg": 90},
+      {"name": "X down", "inner_deg": 270}
+    ],
+    "outer_rate_at": ["Z up", "X up"],
+    "inner_rate_at": "Z up",
+    "note": "Rate segments last a whole number of turns at every rate (36 s), so gravity and Earth rate average out on the rotating axes."
+  },
+
+  "table": {
+    "zero_heading_deg": 37.25,
+    "encoder_noise_arcsec": 0.05,
+    "rate_noise_dps": 1e-5
+  },
+
+  "mounting": {
+    "nominal_C_PB": [[0, 1, 0], [1, 0, 0], [0, 0, -1]],
+    "fixture_misalignment_mrad": [0.3, -0.5, 0.8],
+    "lever_arm_P_m": [0.0, 0.0, 0.0],
+    "note": "IMU Y lies along the inner (horizontal) table axis, so accel Y never sees gravity in this mounting; its scale factor needs a second (re-indexed) mounting."
+  },
+
+  "gyro": {
+    "technology": "MEMS Coriolis vibratory gyro (CVG): three separate single-axis chips mounted flat on one board; noise independent per chip",
+    "elements": [
+      {"axis": "X", "type": "IPG", "design": "IPG", "chip": "G1", "note": "in-plane gyro: input axis in chip plane; drive in-plane, Coriolis/sense motion out-of-plane"},
+      {"axis": "Y", "type": "IPG", "design": "IPG", "chip": "G2", "note": "same IPG design as X, separate chip, rotated 90 deg on the board"},
+      {"axis": "Z", "type": "OPG", "design": "OPG", "chip": "G3", "note": "out-of-plane gyro: input axis normal to chip; separate design so all chips mount flat; drive and sense motion in-plane"}
+    ],
+    "arw_deg_per_rt_hr":        [0.14, 0.15, 0.17],
+    "bias_inst_deg_per_hr":     [0.8, 1.0, 1.2],
+    "rrw_deg_per_hr_per_rt_hr": [2.0, 2.5, 1.8],
+    "range_dps": 500,
+    "thermal": {
+      "t_ref_c": 25.0,
+      "bias_deg_per_hr":              [12.3, -8.7, 5.1],
+      "bias_tc1_deg_per_hr_per_c":    [1.2, -0.9, 2.0],
+      "bias_tc2_deg_per_hr_per_c2":   [0.015, 0.020, -0.012],
+      "bias_tc3_deg_per_hr_per_c3":   [-2.0e-4, 1.5e-4, 3.0e-4],
+      "sf_ppm":                       [500, -800, 1200],
+      "sf_tc1_ppm_per_c":             [120, 100, -180],
+      "sf_tc2_ppm_per_c2":            [0.8, 1.0, 1.5],
+      "misalignment_urad":            [[0, 1500, -800], [-1200, 0, 600], [900, -400, 0]],
+      "dtdt_deg_per_hr_per_c_per_min": [2.0, 2.5, 4.0],
+      "hysteresis_width_c": 6.0,
+      "hysteresis_deg_per_hr_per_c":  [0.5, 0.4, 0.8],
+      "turn_on_repeatability_deg_per_hr": [2.0, 2.0, 2.5]
+    }
+  },
+
+  "accel": {
+    "vrw_m_per_s_per_rt_hr":    [0.030, 0.028, 0.035],
+    "bias_inst_ug":             [15, 20, 25],
+    "rrw_ug_per_rt_hr":         [30, 25, 40],
+    "thermal": {
+      "t_ref_c": 25.0,
+      "bias_ug":                      [150, -220, 90],
+      "bias_tc1_ug_per_c":            [25, -30, 45],
+      "bias_tc2_ug_per_c2":           [0.4, 0.3, -0.5],
+      "bias_tc3_ug_per_c3":           [-4.0e-3, 3.0e-3, 5.0e-3],
+      "sf_ppm":                       [300, -200, 400],
+      "sf_tc1_ppm_per_c":             [-40, -35, -50],
+      "sf_tc2_ppm_per_c2":            [0.20, 0.30, 0.25],
+      "misalignment_urad":            [[0, 400, -300], [-250, 0, 350], [200, -500, 0]],
+      "dtdt_ug_per_c_per_min":        [20, 20, 30],
+      "hysteresis_width_c": 6.0,
+      "hysteresis_ug_per_c":          [8, 6, 12],
+      "turn_on_repeatability_ug":     [40, 40, 60]
+    }
+  },
+
+  "spec_limits": {
+    "gyro_bias_deg_per_hr": 10.0,
+    "gyro_sf_ppm": 300,
+    "gyro_misalignment_urad": 200,
+    "accel_bias_ug": 300,
+    "accel_sf_ppm": 300,
+    "soak_rate_c_per_min": 0.05,
+    "note": "Residual errors over -40..+85 C after compensation (check run)."
+  },
+
+  "hk": {"supply_v": 5.0, "supply_noise_v": 0.002}
+}

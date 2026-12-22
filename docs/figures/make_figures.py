@@ -239,3 +239,43 @@ ax.legend(fontsize=8.5, frameon=False, loc="lower left")
 vstyle(ax)
 fig.savefig(OUT / "vibe_aliasing.png", dpi=150)
 plt.close(fig)
+
+
+# ---------------------------------------------------------------- thermal: profile, lag, hysteresis
+import json  # noqa: E402
+from imusim.thermal_test import backlash, build_schedule, thermal_history  # noqa: E402
+
+ROOT = OUT.parents[1]
+
+SCN_T = json.loads((ROOT / "scenarios" / "thermal_steps.json").read_text())
+knots, segs, plateaus, T_end = build_schedule(SCN_T, "cal")
+th = thermal_history(SCN_T, knots, T_end)
+fig, axs = plt.subplots(1, 2, figsize=(13, 4.4), constrained_layout=True, gridspec_kw={"width_ratios": [1.6, 1]})
+ax = axs[0]
+hrs = th["t"] / 3600
+ax.plot(hrs, th["setpoint"], color=TXT2, lw=1, ls="--", label="chamber setpoint")
+ax.plot(hrs, th["air"], color=C_DA, lw=1.2, label="chamber air")
+ax.plot(hrs, th["gyro"][:, 0], color=C_IA, lw=1.6, label="gyro X die (self-heating + lag)")
+for p in plateaus:
+    ax.axvspan(p["t_meas0_s"] / 3600, p["t_meas1_s"] / 3600, color="#2ca02c", alpha=0.15, lw=0)
+ax.set_xlabel("hours", color=TXT2)
+ax.set_ylabel("°C", color=TXT2)
+ax.set_title("Cal profile: 25 → −40 → +85 → 25 °C in 15 plateaus (green: measure after soak)", loc="left", fontsize=10.5, color=TXT)
+ax.legend(fontsize=8.5, frameon=False, loc="upper left")
+vstyle(ax)
+ax = axs[1]
+Tc = np.r_[np.linspace(25, -40, 400), np.linspace(-40, 85, 700), np.linspace(85, 25, 400)][:, None]
+h = backlash(Tc, 6.0)[:, 0]
+d = Tc[:, 0] - 25
+base = 12.3 + 1.2 * d + 0.015 * d ** 2 - 2e-4 * d ** 3
+ax.plot(Tc[:, 0], base + 0.5 * h * 4, color=C_IA, lw=1.6, label="output (hysteresis exaggerated ×4)")
+ax.plot(Tc[:, 0], base, color=TXT2, lw=1, ls="--", label="bias(T) without hysteresis")
+ax.annotate("cooling", (-10, base[np.argmin(np.abs(Tc[:400, 0] + 10))] - 14), fontsize=8.5, color=TXT2)
+ax.annotate("heating", (5, base[400 + np.argmin(np.abs(Tc[400:1100, 0] - 5))] + 9), fontsize=8.5, color=TXT2)
+ax.set_xlabel("die temperature (°C)", color=TXT2)
+ax.set_ylabel("gyro bias (°/h)", color=TXT2)
+ax.set_title("Thermal hysteresis: a play (backlash) loop", loc="left", fontsize=10.5, color=TXT)
+ax.legend(fontsize=8.5, frameon=False, loc="upper left")
+vstyle(ax)
+fig.savefig(OUT / "thermal_profile.png", dpi=150)
+plt.close(fig)

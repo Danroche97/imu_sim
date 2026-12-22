@@ -249,6 +249,92 @@ def export_vibe(path):
     return V.to_jsonable(out)
 
 
+def export_thermal(cal_path, check_path):
+    """Display-ready thermal step test: calibration fits + check run (numbers from analysis.thermal)."""
+    from analysis import thermal as TH
+    t0 = time.time()
+    cal = TH.calibrate(cal_path)
+    chk = TH.check(check_path, json.loads(json.dumps(TH.to_jsonable(cal["coef"]))))
+    sign = lambda pl: [p["approach"] for p in pl]
+
+    def temps(T, step=4):
+        return {"t_h": r_(np.asarray(T["t_h"])[::step], 5), "chamber": r_(np.asarray(T["chamber"])[::step], 4),
+                "gyro": [r_(np.asarray(T["gyro"])[::step, j], 4) for j in range(3)],
+                "accel": [r_(np.asarray(T["accel"])[::step, j], 4) for j in range(3)],
+                "rate": [r_(np.asarray(T["rate_gyro"])[::step, j], 3) for j in range(3)]}
+
+    def vs_T(Tp, yp, appr, fit_fn, truth_T=None, truth_y=None):
+        """Plateau points split by approach + fit and truth curves on one merged temperature grid."""
+        grid = np.linspace(-40, 92, 67)
+        x = np.unique(np.r_[np.round(Tp, 3), grid])
+        pt = {k: np.full(len(x), np.nan) for k in ("down", "up", "hold")}
+        for T_, y_, a_ in zip(np.round(Tp, 3), yp, appr):
+            pt[a_ if a_ in pt else "hold"][np.searchsorted(x, T_)] = y_
+        out = {"x": r_(x, 5), "cool": r_(pt["down"], 5), "heat": r_(pt["up"], 5), "start": r_(pt["hold"], 5)}
+        if fit_fn is not None:
+            out["fit"] = r_(np.where((x >= Tp.min() - 8) & (x <= Tp.max() + 3), fit_fn(x), np.nan), 5)
+        if truth_y is not None:
+            out["truth"] = r_(np.interp(x, truth_T, truth_y), 5)
+        return out
+
+    calv = {}
+    for s in ("gyro", "accel"):
+        f, c = cal["fits"][s], cal["coef"][s]
+        tr = cal.get("truth", {}).get(s)
+        ap = sign(cal["plateaus"])
+        calv[s] = {
+            "bias": [vs_T(f["T"][:, j], f["b"][:, j], ap, lambda x, j=j: np.polyval(c["bias_poly"][j], x - 25),
+                          tr["T"] if tr else None, tr["bias"][:, j] if tr else None) for j in range(3)],
+            "sf": [vs_T(f["T"][:, j], f["sf_ppm"][:, j], ap,
+                        (lambda x, j=j: np.polyval(c["sf_poly_ppm"][j], x - 25)) if c["sf_poly_ppm"][j] else None,
+                        tr["T"] if tr else None, tr["sf_ppm"][:, j] if tr else None) for j in range(3)],
+            "resid": [vs_T(f["T"][:, j], f["bias_resid"][:, j], ap, None) for j in range(3)],
+            "mis": {"T": r_(f["T"][:, 0], 4), "K": {f"{AX[i]}{AX[k]}": r_(f["K"][:, i, k] * 1e6, 6) for i in range(3) for k in range(3) if i != k},
+                    "truth": {f"{AX[i]}{AX[k]}": float(tr["misalignment_urad"][i][k]) for i in range(3) for k in range(3) if i != k} if tr else None},
+            "coef": c,
+            "truth_th": json.loads((Path(cal_path) / "answer_key.json").read_text())["scenario"][s]["thermal"] if tr else None,
+            "truth": {"rate_coeff": tr["rate_coeff"], "hysteresis_half_width": tr["hysteresis_half_width"],
+                      "bias25": tr["bias"][np.argmin(np.abs(tr["T"] - 25))].tolist()} if tr else None,
+        }
+        sf = cal["soak_fit"][s]
+        k = max(1, len(sf["rate"]) // 700)
+        calv[s]["rate_fit"] = [{"x": r_(np.sort(sf["rate"][::k, j]), 4), "y": r_(sf["resid"][::k, j][np.argsort(sf["rate"][::k, j])], 4)} for j in range(3)]
+    plat = [{"setpoint_c": p["setpoint_c"], "approach": p["approach"], "T_gyro": r_(p["gyro"]["T"], 4), "T_accel": r_(p["accel"]["T"], 4),
+             "rate_at_start": p["rate_at_start"]} for p in cal["plateaus"]]
+
+    chkv = {}
+    for s, u in (("gyro", 1 / TH.DPH), ("accel", 1 / TH.UG)):
+        Tk = np.array([p[s]["T"] for p in chk["comp"]])
+        o = np.argsort(Tk[:, 0])
+        g = lambda ests, q: np.array([(p[s]["b"] * u) if q == "b" else (np.diag(p[s]["K"]) - 1) * 1e6 for p in ests])[o]
+        chkv[s] = {"T": [r_(Tk[o, j], 4) for j in range(3)], "setpoint_c": [chk["meta"]["plateaus"][i]["setpoint_c"] for i in o],
+                   "bias_raw": [r_(g(chk["raw"], "b")[:, j], 5) for j in range(3)], "bias_comp": [r_(g(chk["comp"], "b")[:, j], 5) for j in range(3)],
+                   "sf_raw": [r_(g(chk["raw"], "sf")[:, j], 5) for j in range(3)], "sf_comp": [r_(g(chk["comp"], "sf")[:, j], 5) for j in range(3)],
+                   "floor": chk.get("floor", {}).get(s)}
+        Kc = np.array([p[s]["K"] for p in chk["comp"]])
+        chkv[s]["mis_comp_urad"] = float(np.nanmax(np.abs(Kc * (1 - np.eye(3)))) * 1e6)
+    sk = chk["soak"]
+    k = max(1, len(sk["t"]) // 1400)
+    soak = {"t_h": r_(sk["t"][::k] / 3600, 5)}
+    for s in ("gyro", "accel"):
+        for v in ("raw", "comp", "comp_norate"):
+            soak[f"{s}_{v}"] = [r_(sk[f"{s}_{v}"][::k, j], 4) for j in range(3)]
+    tr = chk.get("truth")
+    out = {"meta": {"scenario": "thermal_steps", "kind": "thermal", "description": cal["meta"]["description"],
+                    "duration_s": float(cal["meta"]["duration_s"] + chk["meta"]["duration_s"]),
+                    "cal_s": float(cal["meta"]["duration_s"]), "check_s": float(chk["meta"]["duration_s"]),
+                    "cal_setpoints": [p["setpoint_c"] for p in cal["meta"]["plateaus"]],
+                    "check_setpoints": [p["setpoint_c"] for p in chk["meta"]["plateaus"]],
+                    "chamber": cal["meta"]["chamber"], "measure": cal["meta"]["measure"], "spec_limits": cal["meta"]["spec_limits"],
+                    "gyro": cal["meta"]["gyro"], "built_utc": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())},
+           "checks": [dict(c, run="cal") for c in cal["checks"]] + [dict(c, run="check") for c in chk["checks"]],
+           "cal": {"temps": temps(cal["temps"]), "plateaus": plat, **calv},
+           "check": {"temps": temps(chk["temps"]), "soak": soak, **chkv,
+                     "turn_on": tr["turn_on"] if tr else None}}
+    print(f"thermal export {time.time() - t0:.0f} s")
+    return TH.to_jsonable(out)
+
+
 def r_(x, sig=5):
     return r(x, sig)
 
@@ -287,7 +373,7 @@ def build_learn():
         shutil.rmtree(learn / "figures")
     shutil.copytree(ROOT / "docs" / "figures", learn / "figures", ignore=shutil.ignore_patterns("*.py"))
     pages = []
-    for name in ("noise_test_guide", "random_vibe_guide", "mems_gyro_primer"):
+    for name in ("noise_test_guide", "random_vibe_guide", "thermal_test_guide", "mems_gyro_primer"):
         src = (ROOT / "docs" / f"{name}.md").read_text()
         src = re.sub(r"\(([a-z_]+)\.md(#[^)]*)?\)", lambda m: f"({m.group(1)}.html{m.group(2) or ''})", src)
         md = markdown.Markdown(extensions=[
@@ -336,13 +422,16 @@ def build_index():
             continue
         m = json.loads(p.read_text())["meta"]
         hrs = m["duration_s"] / 3600
-        if m.get("kind") == "vibe":
+        if m.get("kind") == "thermal":
+            sets.append({"id": m["scenario"], "file": p.name, "kind": "thermal", "label": "Thermal", "duration_s": m["duration_s"],
+                         "title": "Thermal step test: calibration and check run"})
+        elif m.get("kind") == "vibe":
             sets.append({"id": m["scenario"], "file": p.name, "kind": "vibe", "label": "Vibe", "duration_s": m["duration_s"],
                          "title": f"Random vibration test ({m['profile']['name']}, {m['profile']['grms']:.2f} grms)"})
         else:
             sets.append({"id": m["scenario"], "file": p.name, "kind": "noise", "label": f"{hrs:g} h", "duration_s": m["duration_s"],
                          "title": f"{hrs:g}-hour static noise test"})
-    sets.sort(key=lambda s: (s["kind"] == "vibe", s["duration_s"]))
+    sets.sort(key=lambda s: ({"noise": 0, "vibe": 1, "thermal": 2}[s["kind"]], s["duration_s"]))
     noise = [s for s in sets if s["kind"] == "noise"]
     (SITE / "data" / "index.json").write_text(json.dumps(
         {"datasets": sets, "default": (noise or sets)[-1]["id"] if sets else None}, indent=1))
@@ -365,9 +454,18 @@ def main():
     a = ap.parse_args()
     (SITE / "data").mkdir(parents=True, exist_ok=True)
     if not a.skip_data:
+        metas = {d: json.loads((Path(d) / "test_meta.json").read_text()) for d in a.datasets}
+        th = {m.get("run"): d for d, m in metas.items() if m.get("kind") == "thermal"}
         for d in a.datasets:
-            kind = json.loads((Path(d) / "test_meta.json").read_text()).get("kind", "noise")
-            res = export_vibe(d) if kind == "vibe" else export(Dataset(d))
+            kind = metas[d].get("kind", "noise")
+            if kind == "thermal":
+                if metas[d].get("run") != "cal":
+                    continue
+                if "check" not in th:
+                    raise SystemExit("thermal export needs both the cal and the check dataset folders")
+                res = export_thermal(d, th["check"])
+            else:
+                res = export_vibe(d) if kind == "vibe" else export(Dataset(d))
             out = SITE / "data" / f"{res['meta']['scenario']}.json"
             out.write_text(json.dumps(res, separators=(",", ":"), allow_nan=False))
             print(f"{out.name} {out.stat().st_size / 1e3:.0f} kB")
