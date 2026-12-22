@@ -1010,7 +1010,7 @@ function tScoreRows() {
     AXES.forEach((a, j) => push(s, `${a} bias slope`, C.bias_poly[j][2], T[`bias_tc1_${key}_per_c`][j], `${TU[s]}/°C`));
     AXES.forEach((a, j) => push(s, `${a} bias @25 °C`, C.bias_poly[j][3], T[`bias_${key}`][j], TU[s], 35));
     AXES.forEach((a, j) => push(s, `${a} dT/dt coefficient`, C.rate_coeff[j], t.rate_coeff[j], `${TU[s]} per °C/min`, 35));
-    AXES.forEach((a, j) => push(s, `${a} hysteresis ±`, Math.abs(C.hysteresis_half_width[j]), t.hysteresis_half_width[j], TU[s], 35));
+    AXES.forEach((a, j) => push(s, `${a} hysteresis ±` + (C.hysteresis_sigma_wander ? ` (1σ ${C.hysteresis_sigma_wander[j].toFixed(1)})` : ""), Math.abs(C.hysteresis_half_width[j]), t.hysteresis_half_width[j], TU[s], 35));
   }
   return rows;
 }
@@ -1134,11 +1134,11 @@ const TVIEWS = {
         { x: V.x, xlabel: "die temperature (°C)", xname: "T (°C)", series: vsTSeries(V) },
         `<p>Scale factor is the slope of output vs input. ${s === "gyro" ? "The ±300 °/s rate steps give a huge signal, so it lands within a few ppm of the truth at every plateau." : "The ±1 g positions give the slope for X and Z."} Fitted as a quadratic in ΔT.</p>`);
     } else if (S.tCal === "resid") {
-      const V = Cs.resid[j], h = Math.abs(co.hysteresis_half_width[j]);
-      chartCard(main, `${s} ${a} bias − fit`, `${u} · red heating sits above, blue cooling below · lines: ±ĥ = ${h.toFixed(2)}${Cs.truth ? ` (truth ±${Cs.truth.hysteresis_half_width[j].toFixed(2)})` : ""}`,
+      const V = Cs.resid[j], h = Math.abs(co.hysteresis_half_width[j]), hs = co.hysteresis_sigma_wander;
+      chartCard(main, `${s} ${a} bias − fit`, `${u} · red heating sits above, blue cooling below · lines: ±ĥ = ${h.toFixed(2)}${hs ? ` ± ${hs[j].toFixed(1)} (1σ)` : ""}${Cs.truth ? ` · truth ±${Cs.truth.hysteresis_half_width[j].toFixed(2)}` : ""}`,
         { x: V.x, xlabel: "die temperature (°C)", xname: "T (°C)", series: [...vsTSeries(V),
           { label: "+ĥ", data: konst(V.x, h), color: HEAT(), dash: [3, 3], width: 1 }, { label: "−ĥ", data: konst(V.x, -h), color: COOL(), dash: [3, 3], width: 1 }] },
-        "<p>What is left after the cubic. Thermal hysteresis puts heating-approach plateaus above zero and cooling-approach plateaus below it. ĥ is half the difference of their means. It cannot be compensated from temperature alone, so it is part of the residual floor. The scatter around it is in-run bias wander.</p>");
+        "<p>What is left after the cubic. Thermal hysteresis puts heating-approach plateaus above zero and cooling-approach plateaus below it. Every interior setpoint is visited both ways, so ĥ is half the heating-minus-cooling difference at each matched setpoint, averaged. The ± is a Monte Carlo 1σ from bias wander alone: in one down-up-down loop, heating visits are mid-run and cooling visits are at the ends, so slow wander can mimic hysteresis. Hysteresis cannot be compensated from temperature alone, so it is part of the residual floor.</p>");
     } else if (S.tCal === "mis") {
       const M = Cs.mis, keys = Object.keys(M.K);
       const o = M.T.map((v, i) => i).sort((p, q) => M.T[p] - M.T[q]), xs = o.map((i) => M.T[i]);

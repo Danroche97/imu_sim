@@ -9,7 +9,7 @@
     "cal": {
       "seed": 20261222,
       "start_c": 25,
-      "plateaus_c": [25, 10, -5, -20, -40, -30, -15, 0, 15, 30, 45, 60, 75, 85, 25],
+      "plateaus_c": [25, 10, -5, -20, -40, -20, -5, 10, 25, 40, 55, 70, 85, 70, 55, 40, 25],
       "turn_on": false
     },
     "check": {
@@ -24,9 +24,9 @@
     "ramp_c_per_min": 2.0,
     "air_tau_s": 90,
     "ripple_c": 0.1, "ripple_period_s": 600,
-    "soak_s": 3000,
+    "soak_s": 3300,
     "range_c": [-40, 85],
-    "note": "Soak is timed from the moment the chamber air reaches the setpoint. Five IMU thermal time constants (~600 s) leave < 0.1 C of lag."
+    "note": "Soak is timed from the moment the chamber air reaches the setpoint. 55 min after the air arrives is about 5.5 die time constants (~600 s), enough for the die rate to fall below 0.05 C/min on every 15-20 C step."
   },
 
   "imu_thermal": {

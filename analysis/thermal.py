@@ -240,7 +240,7 @@ def soak_blocks(run, comp=None):
 def fit_rate_and_hysteresis(coef, sb, fits, pl):
     """Thermal-gradient coefficient: regress the soak-data residual on dT/dt with a separate offset for
     every soak (absorbs slow bias wander and the hysteresis state, which are near-constant within one soak).
-    Hysteresis: half the mean difference of the plateau fit residuals, heating minus cooling approaches."""
+    Hysteresis: half the heating-minus-cooling difference at each setpoint visited from both directions, averaged."""
     res = {}
     appr = np.array([p["approach"] for p in pl])
     for sensor in ("gyro", "accel"):
@@ -257,7 +257,17 @@ def fit_rate_and_hysteresis(coef, sb, fits, pl):
             cr.append(float(k[0])); offs.append(D @ k[1:])
         c["rate_coeff"] = cr
         br = fits[sensor]["bias_resid"]
-        c["hysteresis_half_width"] = [float((br[appr == "up", j].mean() - br[appr == "down", j].mean()) / 2) for j in range(3)]
+        # direct: at every setpoint visited both heating and cooling, half the heating-minus-cooling difference
+        # (residuals, so the small die-temperature difference between the two visits and the drift are removed)
+        sp = np.array([p["setpoint_c"] for p in pl])
+        pairs = [t for t in np.unique(sp) if np.any((sp == t) & (appr == "up")) and np.any((sp == t) & (appr == "down"))]
+        if pairs:
+            hd = np.array([(br[(sp == t) & (appr == "up")].mean(0) - br[(sp == t) & (appr == "down")].mean(0)) / 2 for t in pairs])
+            c["hysteresis_half_width"] = hd.mean(0).tolist()
+            c["hysteresis_pairs"] = {"setpoint_c": [float(t) for t in pairs], "half_diff": hd.tolist(),
+                                     "std_err": (hd.std(0, ddof=1) / np.sqrt(len(pairs))).tolist() if len(pairs) > 1 else None}
+        else:                                                          # no matched setpoints: residuals by direction
+            c["hysteresis_half_width"] = [float((br[appr == "up", j].mean() - br[appr == "down", j].mean()) / 2) for j in range(3)]
         res[sensor] = {"resid": r - np.array(offs).T, "rate": rate}
     return res
 
@@ -281,6 +291,40 @@ def truth_curves(key, Tgrid):
     out["turn_on"] = {"gyro": key.get("turn_on_gyro_deg_per_hr"), "accel": key.get("turn_on_accel_ug")}
     return out
 
+
+
+def hysteresis_sigma(scn, coef, pl, n_mc=300, fs=0.1, seed=2):
+    """1-sigma of the hysteresis estimate caused by bias wander alone (flicker + random walk, no hysteresis):
+    in one down-up-down loop every heating visit is mid-run and every cooling visit is near the ends, so slow
+    wander can mimic hysteresis. Same plateau windows, same cubic + drift fit, same pair difference."""
+    from imusim.generate import FLICKER_FLOOR_FACTOR
+    from imusim.errors import TriadStochastic
+    rng = np.random.default_rng(seed)
+    W = np.array([[p["t0_s"], p["t1_s"]] for p in pl])
+    th = W.mean(1) / 3600
+    sp = np.array([p["setpoint_c"] for p in pl]); ap = np.array([p["approach"] for p in pl])
+    out = {}
+    for sensor, kb, kk in (("gyro", "bias_inst_deg_per_hr", "rrw_deg_per_hr_per_rt_hr"), ("accel", "bias_inst_ug", "rrw_ug_per_rt_hr")):
+        pairs = coef[sensor].get("hysteresis_pairs", {}).get("setpoint_c")
+        if not pairs:
+            continue
+        T = np.array([p[sensor]["T"] for p in pl])
+        B = np.array(scn[sensor][kb]) / FLICKER_FLOOR_FACTOR
+        K = np.array(scn[sensor][kk]) / 60
+        est = []
+        for _ in range(n_mc):
+            x = TriadStochastic(0 * B, B, K, fs, rng)(int(W[-1, 1] * fs) + 1)
+            b = np.array([x[int(a * fs):int(c * fs)].mean(0) for a, c in W])
+            e = []
+            for j in range(3):
+                d = T[:, j] - T_REF
+                X = np.column_stack([d ** k for k in range(BIAS_DEG, -1, -1)] + [th - th.mean()])
+                cf, *_ = np.linalg.lstsq(X, b[:, j], rcond=None)
+                r = b[:, j] - X @ cf
+                e.append(np.mean([(r[(sp == t) & (ap == "up")].mean() - r[(sp == t) & (ap == "down")].mean()) / 2 for t in pairs]))
+            est.append(e)
+        out[sensor] = np.std(est, axis=0).tolist()
+    return out
 
 
 # ---------------------------------------------------------------- what the sensor's own noise allows
@@ -334,6 +378,8 @@ def calibrate(path, verbose=True):
     if run.key:
         Tg = np.linspace(-40, 95, 136)
         res["truth"] = truth_curves(run.key, Tg)
+        for s_, v in hysteresis_sigma(run.key["scenario"], coef, pl).items():
+            coef[s_]["hysteresis_sigma_wander"] = v
     res["checks"] = cal_checks(res)
     return res
 
@@ -402,7 +448,11 @@ def cal_checks(res):
         _add(C, f"{s} scale-factor fit (quadratic)", "PASS",
              "rms residual " + ", ".join(f"{AX[j]} {srms[j]:.1f}" if np.isfinite(srms[j]) else f"{AX[j]} n/a" for j in range(3)) + " ppm")
         h = res["coef"][s]["hysteresis_half_width"]
-        _add(C, f"{s} hysteresis (not compensable)", "PASS", "± " + ", ".join(f"{AX[j]} {abs(h[j]):.2f}" for j in range(3)) + f" {un}")
+        hs = res["coef"][s].get("hysteresis_sigma_wander")
+        n_p = len(res["coef"][s].get("hysteresis_pairs", {}).get("setpoint_c", []))
+        _add(C, f"{s} hysteresis (not compensable)", "PASS",
+             ("± " + ", ".join(f"{AX[j]} {abs(h[j]):.2f}" + (f" (1σ {hs[j]:.1f})" if hs else "") for j in range(3)) + f" {un}"
+              + (f"; direct up−down at {n_p} matched setpoints" if n_p else "") + ("; 1σ = bias wander alone" if hs else "")))
         mt = np.abs(f["mis_trend_urad_per_c"]).max()
         _add(C, f"{s} misalignment stable over temperature", "PASS" if mt < 2 else "WARN", f"largest trend {mt:.2f} µrad/°C")
     _add(C, "accel Y scale factor", "WARN", "not observable: accel Y lies on the inner table axis and never sees gravity (needs a re-indexed mounting)")

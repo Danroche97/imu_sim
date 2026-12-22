@@ -260,7 +260,7 @@ for p in plateaus:
     ax.axvspan(p["t_meas0_s"] / 3600, p["t_meas1_s"] / 3600, color="#2ca02c", alpha=0.15, lw=0)
 ax.set_xlabel("hours", color=TXT2)
 ax.set_ylabel("°C", color=TXT2)
-ax.set_title("Cal profile: 25 → −40 → +85 → 25 °C in 15 plateaus (green: measure after soak)", loc="left", fontsize=10.5, color=TXT)
+ax.set_title("Cal profile: 25 → −40 → +85 → 25 °C, same setpoints both ways, 17 plateaus (green: measure)", loc="left", fontsize=10.5, color=TXT)
 ax.legend(fontsize=8.5, frameon=False, loc="upper left")
 vstyle(ax)
 ax = axs[1]

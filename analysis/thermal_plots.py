@@ -88,7 +88,8 @@ def sensor_fig(res, sensor):
         ax.axhline(0, color=GRAY, lw=0.8)
         ax.set_xlabel("die temperature (°C)")
         ax.set_ylabel(f"bias − fit ({un})")
-        txt = f"hysteresis ±{abs(h):.2f} {un}"
+        hs = c.get("hysteresis_sigma_wander")
+        txt = f"hysteresis ±{abs(h):.2f}" + (f" (1σ {hs[j]:.1f})" if hs else "") + f" {un}"
         if tr:
             txt += f" (truth ±{tr['hysteresis_half_width'][j]:.2f})"
         _t(ax, f"{sensor} {AX[j]}: fit residual, {txt}")
