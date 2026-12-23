@@ -32,7 +32,7 @@ There are two common ways to run a thermal calibration. They are the two you men
 | Temperature profile | Plateaus. Wait at each until the sensor is in equilibrium. | A slow continuous ramp, e.g. 0.5–1 °C/min, over the full range |
 | Measurements | At each plateau: static positions **and rate steps**, so bias, scale factor and misalignment all come out | Usually static only, sometimes a fixed number of orientations per cycle; mainly bias vs T |
 | What it gets right | Clean, equilibrium values. Full error model. Easy to audit plateau by plateau. | Dense in temperature. Shows the gradient (dT/dt) and hysteresis directly. Fast. |
-| What it costs | Long: 17 plateaus × (ramp + soak + measure) ≈ 22 h | The sensor is never in equilibrium, so gradient effects are mixed with the temperature effect |
+| What it costs | Long: 17 plateaus × (ramp + soak + measure) ≈ 25 h | The sensor is never in equilibrium, so gradient effects are mixed with the temperature effect |
 | Standard practice | The classic method behind the IEEE test-procedure standards (IEEE 1293 accelerometers, IEEE 1431 / 952 gyros) | Production calibration of low-cost IMUs (Niu et al. 2013; Aggarwal et al. 2008) |
 
 Many programs use both. The soak test gives the reference model. The ramp test is the fast production method, checked against the soak result.
@@ -114,7 +114,7 @@ Other common ranges:
 
 ### 5.2 The step plan
 
-**Cal run (17 plateaus, 21.9 h):**
+**Cal run (17 plateaus, 24.7 h):**
 
 ```
 25 → 10 → −5 → −20 → −40 → −20 → −5 → 10 → 25 → 40 → 55 → 70 → 85 → 70 → 55 → 40 → 25
@@ -126,7 +126,7 @@ Other common ranges:
 - **Nine distinct temperatures** are plenty for a cubic bias and a quadratic scale factor. With 17 plateaus, a cubic plus a drift term (§7.2) leaves 12 degrees of freedom to show the residual.
 - **25 °C three times** (start, mid-run heating, end cooling) makes slow in-run drift observable separately from temperature (§7.2).
 
-**Check run (9 plateaus, 12.4 h), at temperatures the cal never visited:**
+**Check run (9 plateaus, 13.9 h), at temperatures the cal never visited:**
 
 ```
 25 → 5 → −25 → −35 → −10 → 20 → 50 → 80 → 25     (new power-on: new turn-on bias)
@@ -137,8 +137,13 @@ A check at the calibration temperatures only proves that the fit passes through 
 ### 5.3 Ramp rate and soak time
 
 - **Ramp: 2 °C/min.** This is fast enough to keep the test short and slow enough that most chambers can follow it. It also exercises the dT/dt term: during ramps the die changes at up to ~1.9 °C/min.
-- **Soak: 55 min after the air reaches the setpoint.** The die follows the air with τ ≈ 600 s. When the ramp ends the die is still a gap $g$ behind (here roughly 10 °C), and its rate decays as $\dot T = (g/\tau)\,e^{-t/\tau}$. Getting from about 1 °C/min down to 0.05 °C/min takes $\tau\ln 20 \approx 30$ min by this single-lag estimate. In practice the die sits behind a chain of lags (chamber air, board, package), so the tail is slower. A first version with 50 min soaks missed the criterion at one plateau (0.055 °C/min, cooling from 85 to 70 °C). 55 min passes at all 17. The lesson: estimate the soak, then verify it against the criterion.
-- **Soak criterion.** Do not just wait for a fixed time; check it. The analysis takes the die rate at the start of each measurement and requires ≤ 0.05 °C/min. This is the kind of thermal-stabilization condition the IEEE test procedures call for; 0.05–0.1 °C/min is a common choice in practice.
+- **Soak: 65 min after the air reaches the setpoint.** The die follows the air with τ ≈ 600 s. When the ramp ends the die is still a gap $g$ behind (roughly 10 °C here), and that gap decays as $g\,e^{-t/\tau}$. To be within 0.1 °C of the final value takes $\tau\ln(g/0.1) \approx 600 \ln 100 \approx 46$ min by this estimate. The full thermal model (air lag plus die lag, every step of both runs) gives 57 min for the worst step. 65 min adds margin. Each extra minute of soak costs 17 minutes of chamber time on the cal run, so it is worth computing rather than guessing.
+- **What "settled" means.** Two criteria, checked on every plateau from the die temperature sensors, worst of the six dies:
+  1. **Die slope over the last 5 minutes of the soak ≤ 0.02 °C/min.** This is a least-squares slope through 3000 samples at 10 Hz. A simple 60 s difference of a sensor with 0.01 °C noise and 1/128 °C steps would be ±0.014 °C/min of noise on its own, as large as the quantity being checked. The chamber's ±0.1 °C control ripple leaves about 0.01 °C/min at the die that no soak removes, so the limit sits just above that floor.
+  2. **Die change across the 15-minute measurement ≤ 0.1 °C.** This is the criterion that matters for the result: the static positions and rate steps happen at different times, so a drifting die would put different temperatures into one regression. At the steepest points of these curves, 0.1 °C is worth 0.4 °/h of gyro bias and 36 ppm of scale factor, well inside the specs.
+
+  Result: worst slope 0.010–0.013 °C/min and worst change 0.05 °C, on every plateau of both runs. The IEEE test procedures call for thermal stabilization before measuring, but leave the criterion to the test plan. 0.02–0.1 °C/min, or "less than X °C over Y minutes", are common choices.
+- **A lesson from building this test.** An earlier version used a 50 min soak, a 0.05 °C/min limit, and a 60 s difference for the rate. One plateau "failed" at 0.055 °C/min, and lengthening to 55 min only just passed. Most of that number was sensor noise in the rate estimate, not real drift. Fixing the estimator mattered more than adding time. Then choosing the soak from the model, with margin, made the check pass comfortably.
 
 ## 6. What happens at each plateau
 
@@ -203,7 +208,7 @@ Misalignment is the plateau average of each off-diagonal of $K$. Its slope vs $T
 
 ### 7.2 Separating temperature from time
 
-The sensor's own bias wanders during the 22 h run: rate random walk at 2 °/h/√h for the gyro gives $2\sqrt{22} \approx 9.4$ °/h of wander, 1σ. In a step test, temperature and time are confounded: each temperature is visited at a different time, so wander leaks into the bias polynomial.
+The sensor's own bias wanders during the 25 h run: rate random walk at 2 °/h/√h for the gyro gives $2\sqrt{25} = 10$ °/h of wander, 1σ. In a step test, temperature and time are confounded: each temperature is visited at a different time, so wander leaks into the bias polynomial.
 
 The repeated setpoints give one handle. Add a linear time column to the bias regression:
 
@@ -211,7 +216,7 @@ $$
 b_p = \beta_0 + \beta_1\Delta T_p + \beta_2\Delta T_p^2 + \beta_3\Delta T_p^3 + \delta\,(t_p - \bar t)
 $$
 
-The drift δ is identified because the same temperatures were measured hours apart (25 °C at 0, 8 and 21 h). The drift is a property of the cal run, not of temperature, so it is **not** applied in compensation. Random walk is not linear, so this only partly helps; §10.2 shows how much error is left.
+The drift δ is identified because the same temperatures were measured hours apart (25 °C at the start, middle and end of the run). The drift is a property of the cal run, not of temperature, so it is **not** applied in compensation. Random walk is not linear, so this only partly helps; §10.2 shows how much error is left.
 
 ### 7.3 Hysteresis
 
@@ -338,36 +343,36 @@ This plot covers the whole check run with the IMU static at Z up. Uncompensated,
 
 | | Truth | Fitted |
 |---|---|---|
-| Gyro SF ppm: X, Y, Z (σ₀) | 500, −800, 1200 | 498.7, −801.3, 1200.2 |
-| Gyro SF tc1 ppm/°C | 120, 100, −180 | 120.02, 100.01, −180.00 |
+| Gyro SF ppm: X, Y, Z (σ₀) | 500, −800, 1200 | 499.4, −801.8, 1200.0 |
+| Gyro SF tc1 ppm/°C | 120, 100, −180 | 120.00, 100.01, −180.02 |
 | Gyro SF tc2 ppm/°C² | 0.8, 1.0, 1.5 | 0.800, 1.000, 1.500 |
-| Gyro bias tc1 °/h/°C | 1.2, −0.9, 2.0 | 1.25, −0.92, 1.93 |
-| Gyro bias at 25 °C, °/h | 12.3, −8.7, 5.1 | 16.3, −8.8, 4.6 (wander) |
-| Gyro dT/dt °/h per °C/min | 2.0, 2.5, 4.0 | 2.5, 3.5, 4.6 |
-| Gyro hysteresis ± °/h (1σ from wander) | 1.5, 1.2, 2.4 | 2.2 (1.6), 0.4 (2.0), 5.1 (1.6) |
-| Accel dT/dt µg per °C/min | 20, 20, 30 | 30, 28, 38 |
-| Accel hysteresis ± µg (1σ from wander) | 24, 18, 36 | 81 (26), 19 (22), 60 (34) |
+| Gyro bias tc1 °/h/°C | 1.2, −0.9, 2.0 | 1.08, −1.00, 1.94 |
+| Gyro bias at 25 °C, °/h | 12.3, −8.7, 5.1 | 16.2, −6.8, 3.1 (wander) |
+| Gyro dT/dt °/h per °C/min | 2.0, 2.5, 4.0 | 1.8, 3.5, 5.3 |
+| Gyro hysteresis ± °/h (1σ from wander) | 1.5, 1.2, 2.4 | 2.6 (1.6), 0.1 (2.0), 4.3 (1.5) |
+| Accel dT/dt µg per °C/min | 20, 20, 30 | 22, 17, 18 |
+| Accel hysteresis ± µg (1σ from wander) | 24, 18, 36 | 94 (25), 30 (23), 56 (37) |
 
-The scale factor and misalignment are recovered almost exactly. The bias slope is good. The bias offset, hysteresis and dT/dt are within about 2σ of the scatter that the sensor's own bias wander allows. Those three are small effects measured against a random walk, which is the honest picture for a MEMS part.
+The scale factor and misalignment are recovered almost exactly. The bias slope is good. The bias offset, hysteresis and dT/dt are mostly within 2σ of the scatter that the sensor's own bias wander allows. Accel X hysteresis is the outlier at 2.8σ. Those three are small effects measured against a random walk, which is the honest picture for a MEMS part.
 
 **Check run** (new temperatures, new power-on; turn-on draw: gyro −3.0, −2.4, +0.7 °/h):
 
 | | Uncompensated | Compensated | Spec | Noise floor (95 % worst) |
 |---|---|---|---|---|
-| Gyro bias | ±173 °/h | 15.6 °/h worst (X); Y 8.4, Z 13.0 | ±10 °/h | 27 °/h → **WARN** |
-| Gyro scale factor | 11 600 ppm variation | 2 ppm | ±300 ppm | **PASS** |
+| Gyro bias | ±170 °/h | 13.5 °/h worst (X); Y 9.9, Z 12.3 | ±10 °/h | 28 °/h → **WARN** |
+| Gyro scale factor | 11 600 ppm variation | 4 ppm | ±300 ppm | **PASS** |
 | Gyro misalignment | | 8 µrad | ±200 µrad | **PASS** |
-| Accel bias | ±3 370 µg | 243 µg worst | ±300 µg | 480 µg → **PASS** |
-| Accel scale factor (X, Z) | 2 900 ppm variation | 41 ppm | ±300 ppm | **PASS** |
+| Accel bias | ±3 390 µg | 218 µg worst | ±300 µg | 520 µg → **PASS** |
+| Accel scale factor (X, Z) | 2 900 ppm variation | 63 ppm | ±300 ppm | **PASS** |
 
-**The lesson:** compensation removes over 90 % of the thermal error. What is left is dominated by bias random walk over the 34 hours from cal to check, not by the thermal model. A ±10 °/h bias-over-temperature spec is beyond what a sensor with 2 °/h/√h rate random walk can verify with a 22 h calibration. Either the spec, the sensor or the procedure would have to change, for example a shorter ramp test, or in-field bias estimation.
+**The lesson:** compensation removes over 90 % of the thermal error. What is left is dominated by bias random walk over the 39 hours from cal to check, not by the thermal model. A ±10 °/h bias-over-temperature spec is beyond what a sensor with 2 °/h/√h rate random walk can verify with a 25 h calibration. Either the spec, the sensor or the procedure would have to change, for example a shorter ramp test, or in-field bias estimation.
 
 ## 13. Best-practice checklist
 
 1. Model against **die** temperature, not chamber air.
 2. Cover the full operating range plus margin. Never extrapolate a cubic.
 3. Go **down and up through the same setpoints**, over the full range, so hysteresis is a direct difference at each one. Repeat a temperature to see drift, and quote the hysteresis with its uncertainty from bias wander.
-4. Use a soak criterion on die **rate** (≤ 0.05 °C/min), not only a fixed time.
+4. Choose the soak from the thermal time constants, with margin. Then verify it on every plateau with a resolvable criterion: a least-squares die slope, and the die change across the measurement window.
 5. Measure scale factor and misalignment at temperature with rate steps, not just static bias.
 6. Use ±rate pairs and whole-turn durations.
 7. Check observability: every column of K you claim must be excited.

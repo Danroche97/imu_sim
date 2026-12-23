@@ -300,7 +300,7 @@ def export_thermal(cal_path, check_path):
         k = max(1, len(sf["rate"]) // 700)
         calv[s]["rate_fit"] = [{"x": r_(np.sort(sf["rate"][::k, j]), 4), "y": r_(sf["resid"][::k, j][np.argsort(sf["rate"][::k, j])], 4)} for j in range(3)]
     plat = [{"setpoint_c": p["setpoint_c"], "approach": p["approach"], "T_gyro": r_(p["gyro"]["T"], 4), "T_accel": r_(p["accel"]["T"], 4),
-             "rate_at_start": p["rate_at_start"]} for p in cal["plateaus"]]
+             "rate_at_start": p["rate_at_start"], "meas_drift": p["meas_drift"]} for p in cal["plateaus"]]
 
     chkv = {}
     for s, u in (("gyro", 1 / TH.DPH), ("accel", 1 / TH.UG)):

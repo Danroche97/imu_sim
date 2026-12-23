@@ -126,18 +126,18 @@ Random vibration on a shaker: NAVMAT P-9492 (20–2000 Hz, 6.06 grms). Each axis
 - **The pre/post shift can't be resolved at this limit.** The sensor's own drift between the quiet records is ~50 µg (1σ), so the planted +80 µg shift on accel Z is indistinguishable from noise and the check reports WARN.
 
 ## Scenario 4: `thermal_steps` (results)
-Thermal step test in a chamber on the 2-axis table. The **cal run** (21.9 h, uncompensated) steps 25 → 10 → −5 → −20 → −40 → −20 → −5 → 10 → 25 → 40 → 55 → 70 → 85 → 70 → 55 → 40 → 25 °C at 2 °C/min with 55 min soaks, so every interior setpoint is measured both cooling and heating. At each plateau it runs 4 static positions and ±20/100/300 °/s rate steps on both axes. The **check run** (12.4 h, new power-on) visits 25 → 5 → −25 → −35 → −10 → 20 → 50 → 80 → 25 °C with the fitted compensation applied. See `docs/thermal_test_guide.md`.
+Thermal step test in a chamber on the 2-axis table. The **cal run** (24.7 h, uncompensated) steps 25 → 10 → −5 → −20 → −40 → −20 → −5 → 10 → 25 → 40 → 55 → 70 → 85 → 70 → 55 → 40 → 25 °C at 2 °C/min with 65 min soaks (every die within 0.1 °C of final), so every interior setpoint is measured both cooling and heating. At each plateau it runs 4 static positions and ±20/100/300 °/s rate steps on both axes. The **check run** (13.9 h, new power-on) visits 25 → 5 → −25 → −35 → −10 → 20 → 50 → 80 → 25 °C with the fitted compensation applied. See `docs/thermal_test_guide.md`.
 
 | | Uncompensated | Compensated | Spec | Noise floor (95 % worst) |
 |---|---|---|---|---|
-| Gyro bias | ±173 °/h | 15.6 °/h worst | ±10 °/h | 27 °/h (WARN) |
-| Gyro scale factor | 11 600 ppm span | 2 ppm | ±300 ppm | |
+| Gyro bias | ±170 °/h | 13.5 °/h worst | ±10 °/h | 28 °/h (WARN) |
+| Gyro scale factor | 11 600 ppm span | 4 ppm | ±300 ppm | |
 | Gyro misalignment | | 8 µrad | ±200 µrad | |
-| Accel bias | ±3 370 µg | 243 µg worst | ±300 µg | 480 µg |
-| Accel scale factor (X, Z) | 2 900 ppm span | 41 ppm | ±300 ppm | |
+| Accel bias | ±3 390 µg | 218 µg worst | ±300 µg | 520 µg |
+| Accel scale factor (X, Z) | 2 900 ppm span | 63 ppm | ±300 ppm | |
 
 - **Scale factor and misalignment are recovered almost exactly** (gyro SF coefficients within 0.3 %). Rate steps give a huge signal.
-- **The residual bias is limited by the sensor, not the model.** Bias random walk over the 34 h from cal to check, the new turn-on offset and hysteresis together allow ~±25 °/h, so a ±10 °/h spec cannot be verified with this sensor. The check reports WARN with that reason.
+- **The residual bias is limited by the sensor, not the model.** Bias random walk over the 39 h from cal to check, the new turn-on offset and hysteresis together allow ~±25 °/h, so a ±10 °/h spec cannot be verified with this sensor. The check reports WARN with that reason.
 - **Hysteresis is measured directly** as the heating-minus-cooling difference at 7 matched setpoints. It is quoted with a Monte Carlo 1σ (~1.6–2.0 °/h for the gyros), because in a single loop slow bias wander can mimic it.
 - **Accel Y scale factor is not observable** on this 2-axis mounting: Y lies on the inner axis and never sees gravity. A second, re-indexed mounting is needed.
 

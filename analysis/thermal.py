@@ -115,16 +115,27 @@ def solve_plateau(rows):
     return out
 
 
+def soak_quality(run, p, slope_s=300.0, edge_s=30.0):
+    """Soak check from the housekeeping die temperatures (all six sensors, worst one reported):
+    rate_at_start: least-squares slope over the last 5 min of the soak (C/min); a 60 s difference of a
+                   0.01 C-noise, 1/128 C sensor is ~0.014 C/min noisy, this slope ~1e-4 C/min.
+    meas_drift:    die change across the measurement window (mean of its last 30 s minus its first 30 s, C)."""
+    T = np.hstack([run.temp["gyro"], run.temp["accel"]])
+    h0, h1 = int(p["t_meas0_s"] * run.fs_hk), int(p["t_meas1_s"] * run.fs_hk)
+    n, e = int(slope_s * run.fs_hk), int(edge_s * run.fs_hk)
+    tt = np.arange(n) / run.fs_hk / 60
+    slope = np.polyfit(tt, T[h0 - n:h0], 1)[0]
+    drift = T[h1 - e:h1].mean(0) - T[h0:h0 + e].mean(0)
+    return {"rate_at_start": float(np.abs(slope).max()), "meas_drift": float(np.abs(drift).max())}
+
+
 def plateau_table(run):
     rows = segment_rows(run)
     pl = []
     for p in run.meta["plateaus"]:
         rr = [r for r in rows if r["plateau"] == p["index"]]
         est = solve_plateau(rr)
-        # soak quality: die temperature rate at the start of the measurement (C/min)
-        h = int(p["t_meas0_s"] * run.fs_hk)
-        est.update(t0_s=p["t_meas0_s"], t1_s=p["t_meas1_s"], t_mid_h=(p["t_meas0_s"] + p["t_meas1_s"]) / 7200, setpoint_c=p["setpoint_c"], direction=p["direction"], approach=p["approach"], index=p["index"],
-                   rate_at_start=float(np.abs(np.r_[run.rate["gyro"][h], run.rate["accel"][h]]).max()),
+        est.update(**soak_quality(run, p), t0_s=p["t_meas0_s"], t1_s=p["t_meas1_s"], t_mid_h=(p["t_meas0_s"] + p["t_meas1_s"]) / 7200, setpoint_c=p["setpoint_c"], direction=p["direction"], approach=p["approach"], index=p["index"],
                    overrange=sum(r["overrange"] for r in rr))
         pl.append(est)
     return pl
@@ -387,7 +398,7 @@ def calibrate(path, verbose=True):
 def check(path, coef, verbose=True):
     run = ThermalRun(path)
     rows = segment_rows(run)
-    raw, cmp_ = [], []
+    raw, cmp_, soak_q = [], [], []
     for p in run.meta["plateaus"]:
         rr = [r for r in rows if r["plateau"] == p["index"]]
         est_raw = solve_plateau(rr)
@@ -398,6 +409,7 @@ def check(path, coef, verbose=True):
                 q[s] = compensate(coef[s], s, r[s], r[f"T_{s}"], r[f"rate_{s}"])[0]
             rc.append(q)
         est_c = solve_plateau(rc)
+        soak_q.append(dict(soak_quality(run, p), setpoint_c=p["setpoint_c"]))
         for e in (est_raw, est_c):
             e.update(setpoint_c=p["setpoint_c"], direction=p["direction"], approach=p["approach"], index=p["index"])
         raw.append(est_raw); cmp_.append(est_c)
@@ -410,7 +422,7 @@ def check(path, coef, verbose=True):
         c0 = dict(coef[s]); c0["rate_coeff"] = [0, 0, 0]
         soak[f"{s}_comp_norate"] = (compensate(c0, s, sb[s], sb[f"T_{s}"]) - ideal) / u
         soak[f"{s}_comp"] = (compensate(coef[s], s, sb[s], sb[f"T_{s}"], sb[f"rate_{s}"]) - ideal) / u
-    res = {"meta": run.meta, "coef": coef, "raw": raw, "comp": cmp_, "soak": soak, "temps": temps_series(run)}
+    res = {"meta": run.meta, "coef": coef, "raw": raw, "comp": cmp_, "soak_q": soak_q, "soak": soak, "temps": temps_series(run)}
     if run.key:
         res["truth"] = truth_curves(run.key, np.linspace(-40, 95, 136))
         if "cal_plateaus" in coef["gyro"]:
@@ -435,9 +447,7 @@ def _add(C, name, status, detail):
 
 def cal_checks(res):
     C, pl, lim = [], res["plateaus"], res["meta"]["spec_limits"]
-    worst = max(p["rate_at_start"] for p in pl)
-    _add(C, "soak before every measurement", "PASS" if worst <= lim["soak_rate_c_per_min"] else "WARN",
-         f"worst die rate at measurement start {worst:.3f} C/min (limit {lim['soak_rate_c_per_min']})")
+    _soak_check(C, pl, lim)
     orng = sum(p["overrange"] for p in pl)
     _add(C, "no gyro over-range", "PASS" if orng == 0 else "WARN", f"{orng} samples flagged")
     for s, un in (("gyro", "°/h"), ("accel", "µg")):
@@ -459,8 +469,18 @@ def cal_checks(res):
     return C
 
 
+def _soak_check(C, pl, lim):
+    worst = max(p["rate_at_start"] for p in pl)
+    drift = max(p["meas_drift"] for p in pl)
+    ok = worst <= lim["soak_rate_c_per_min"] and drift <= lim.get("soak_drift_c", np.inf)
+    _add(C, "soak before every measurement", "PASS" if ok else "WARN",
+         f"worst die rate over the last 5 min of soak {worst:.3f} °C/min (limit {lim['soak_rate_c_per_min']}); "
+         f"worst die change during a measurement {drift:.3f} °C (limit {lim.get('soak_drift_c', '–')})")
+
+
 def check_checks(res):
     C, lim = [], res["meta"]["spec_limits"]
+    _soak_check(C, res["soak_q"], lim)
     rng = [res["coef"][s]["valid_range_c"] for s in ("gyro", "accel")]
     Tmax = max(max(p[s]["T"].max() for p in res["comp"]) for s in ("gyro", "accel"))
     Tmin = min(min(p[s]["T"].min() for p in res["comp"]) for s in ("gyro", "accel"))

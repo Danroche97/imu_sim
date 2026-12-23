@@ -1080,17 +1080,18 @@ const TVIEWS = {
         `<p>The die sits about ${D.meta.chamber ? "6" : ""} °C above the air (self-heating) and lags it with τ ≈ 10 min. Every fit uses each sensor's own die temperature, never the chamber air.</p>`);
       chartCard(main, "Die temperature rate", "°C/min · causal 60 s difference, as the firmware computes it",
         { x: T.t_h, xlabel: "hours", xname: "t (h)", series: AXES.map((a, i) => ({ label: `gyro ${a}`, data: T.rate[i], color: color(i), width: 1.2 })) },
-        `<p>Ramps are ${D.meta.chamber.ramp_c_per_min} °C/min in the air; the die peaks a little lower. This rate drives the thermal-gradient (dT/dt) term. Measurements start only once it has fallen below ${D.meta.spec_limits.soak_rate_c_per_min} °C/min.</p>`);
+        `<p>Ramps are ${D.meta.chamber.ramp_c_per_min} °C/min in the air; the die peaks a little lower. This rate drives the thermal-gradient (dT/dt) term. Measurements start after a ${D.meta.chamber.soak_s / 60} min soak, once it has fallen to the chamber-ripple floor (about 0.01 °C/min).</p>`);
       return;
     }
     if (S.tHealth === "soak") {
-      const lim = D.meta.spec_limits.soak_rate_c_per_min;
-      add(main, `<section class="card"><h2>Soak table</h2><div class="sub">Cal run · die temperatures at each plateau and die rate when the measurement starts (limit ${lim} °C/min)</div>
-        <div class="table-wrap"><table><thead><tr><th>Setpoint</th><th>From</th><th class="num">Gyro die X/Y/Z (°C)</th><th class="num">Accel die X (°C)</th><th class="num">Rate at start (°C/min)</th></tr></thead>
-        <tbody>${D.cal.plateaus.map((p) => `<tr><td>${p.setpoint_c} °C</td><td>${p.approach === "down" ? "↓ cooling" : p.approach === "up" ? "↑ heating" : "start"}</td>
-          <td class="num">${p.T_gyro.map((v) => v.toFixed(1)).join(" / ")}</td><td class="num">${p.T_accel[0].toFixed(1)}</td>
-          <td class="num ${p.rate_at_start <= lim ? "err-good" : "err-bad"}">${p.rate_at_start.toFixed(3)}</td></tr>`).join("")}</tbody></table></div>
-        ${about("<p>Self-heating puts every die about 6 °C above its chamber setpoint, so the −40 °C plateau is really −34 °C at the sensor and +85 °C is +91 °C. The approach direction matters for hysteresis: cooling and heating plateaus sit on opposite sides of the true curve.</p>")}</section>`);
+      const lim = D.meta.spec_limits.soak_rate_c_per_min, dl = D.meta.spec_limits.soak_drift_c;
+      add(main, `<section class="card"><h2>Soak table</h2><div class="sub">Cal run · worst of the 6 dies: slope over the last 5 min of soak (limit ${lim} °C/min) and change during the 15 min measurement (limit ${dl} °C) · ↓ cooling, ↑ heating</div>
+        <div class="table-wrap"><table><thead><tr><th>Setpoint</th><th class="num">Die X<br>(°C)</th><th class="num">Rate<br>(°C/min)</th><th class="num">Drift<br>(°C)</th></tr></thead>
+        <tbody>${D.cal.plateaus.map((p) => `<tr><td>${p.approach === "down" ? "↓" : p.approach === "up" ? "↑" : "·"} ${p.setpoint_c} °C</td>
+          <td class="num">${p.T_gyro[0].toFixed(1)}</td>
+          <td class="num ${p.rate_at_start <= lim ? "err-good" : "err-bad"}">${p.rate_at_start.toFixed(3)}</td>
+          <td class="num ${p.meas_drift <= dl ? "err-good" : "err-bad"}">${p.meas_drift.toFixed(3)}</td></tr>`).join("")}</tbody></table></div>
+        ${about("<p>Self-heating puts every die about 6 °C above its chamber setpoint, so the −40 °C plateau is really −34 °C at the sensor and +85 °C is +91 °C. The approach direction matters for hysteresis: cooling and heating plateaus sit on opposite sides of the true curve. The rate is a least-squares slope over 5 min of 10 Hz data, so the sensor's 0.01 °C noise and 1/128 °C steps barely affect it; what is left is the chamber's ±0.1 °C control ripple.</p>")}</section>`);
       return;
     }
     for (const run of ["cal", "check"]) {

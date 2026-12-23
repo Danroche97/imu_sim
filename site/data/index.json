@@ -29,7 +29,7 @@
    "file": "thermal_steps.json",
    "kind": "thermal",
    "label": "Thermal",
-   "duration_s": 123522.0,
+   "duration_s": 139122.0,
    "title": "Thermal step test: calibration and check run"
   }
  ],
