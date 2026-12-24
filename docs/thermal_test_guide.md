@@ -1,4 +1,4 @@
-# The thermal step test: calibration, compensation and the check run
+# The thermal tests: step calibration, ramp calibration and the check run
 
 This guide covers the third test in the project: thermal calibration of the IMU in a temperature chamber on the 2-axis rate table. The test has three parts:
 
@@ -6,7 +6,9 @@ This guide covers the third test in the project: thermal calibration of the IMU 
 2. A **coefficient fit** that turns those measurements into a temperature model of bias, scale factor and misalignment.
 3. A **check run** at temperatures the calibration never visited, with the model applied, to show what remains.
 
-As in the [noise test guide](noise_test_guide.md) and the [random vibration guide](random_vibe_guide.md), each formula comes with the reason it is what it is. The simulated datasets are `data/thermal_cal` and `data/thermal_check`. References are at the end ([§15](#15-references)).
+Sections 1–12 cover the step (soak) test in full. [§13](#13-the-thermal-ramp-test) adds the other common method, a static **ramp** test over the same range, and scores both calibrations on the same check run.
+
+As in the [noise test guide](noise_test_guide.md) and the [random vibration guide](random_vibe_guide.md), each formula comes with the reason it is what it is. The simulated datasets are `data/thermal_cal`, `data/thermal_check` and `data/thermal_ramp`. References are at the end ([§16](#16-references)).
 
 ---
 
@@ -27,7 +29,7 @@ Thermal calibration measures these effects as functions of temperature so the IM
 
 There are two common ways to run a thermal calibration. They are the two you mentioned:
 
-| | **Step (soak) test**: this guide | **Ramp test**: next |
+| | **Step (soak) test**: §3–12 | **Ramp test**: §13 |
 |---|---|---|
 | Temperature profile | Plateaus. Wait at each until the sensor is in equilibrium. | A slow continuous ramp, e.g. 0.5–1 °C/min, over the full range |
 | Measurements | At each plateau: static positions **and rate steps**, so bias, scale factor and misalignment all come out | Usually static only, sometimes a fixed number of orientations per cycle; mainly bias vs T |
@@ -367,7 +369,112 @@ The scale factor and misalignment are recovered almost exactly. The bias slope i
 
 **The lesson:** compensation removes over 90 % of the thermal error. What is left is dominated by bias random walk over the 39 hours from cal to check, not by the thermal model. A ±10 °/h bias-over-temperature spec is beyond what a sensor with 2 °/h/√h rate random walk can verify with a 25 h calibration. Either the spec, the sensor or the procedure would have to change, for example a shorter ramp test, or in-field bias estimation.
 
-## 13. Best-practice checklist
+## 13. The thermal ramp test
+
+The step test spends most of its 25 hours waiting. A **ramp test** never waits: the chamber moves continuously, the IMU is measured the whole time, and the fit uses every minute of data. This section runs one over the same range as the step cal and scores it on the same check run.
+
+![Ramp profile vs step profile](figures/thermal_ramp_profile.png)
+
+### 13.1 The profile
+
+| | Ramp test (`data/thermal_ramp`) | Step cal |
+|---|---|---|
+| Chamber | 25 °C hold 15 min → −40 at 1 °C/min → 60 min dwell → +85 at 1 °C/min → 60 min dwell → 25 at 1 °C/min → 30 min | 17 plateaus, 2 °C/min, 65 min soaks |
+| Die range | −34 … +91 °C (6 °C self-heating) | −34 … +91 °C |
+| Table | Cycles Z up, Z down, X up, X down, 60 s each, the whole run | 4 positions + 18 rate steps per plateau |
+| Duration | **6.9 h** | 24.7 h |
+| Data used | 400 windows of 60 s, continuous in temperature | 17 plateaus |
+
+Design choices:
+
+- **1 °C/min.** Slow enough that the die lags the air by a steady 10 °C (τ × rate, with τ ≈ 600 s) instead of a growing gap. It also excites the dT/dt term. Niu et al. (2013) use similar rates for low-cost IMUs.
+- **Dwells at the extremes.** They give the die time to reach the endpoints, so the fit covers the full range. They are also what makes dT/dt and hysteresis separable (§13.3).
+- **Static positions only.** The four positions give accel bias, accel X/Z scale factor and the misalignment terms they excite. For the gyro they give only bias: a static IMU sees Earth rate, 15 °/h, about 10⁻⁵ of the ±300 °/s rate steps. **A static ramp cannot calibrate gyro scale factor or misalignment.** The ramp coefficient file borrows those from the step calibration. A ramp-only program would add a short rate test at room temperature, or a ramp with continuous rotation.
+
+### 13.2 One global regression
+
+There are no plateaus, so there is no per-plateau solve. Each 60 s static window $k$ gives one equation per axis $j$, with $T$ the die temperature, $\Delta T = T - 25$ °C, $f$ the ideal specific force and $\omega$ Earth rate:
+
+$$
+\underbrace{\bar y_{j,k} - \bar f_{j,k}}_{\text{accel}} = \sum_{n=0}^{3} b_n \Delta T_k^{\,n} + \Big(\sum_{n=0}^{2} s_n \Delta T_k^{\,n}\Big) \bar f_{j,k} + \sum_{m\ne j} M_{jm}\bar f_{m,k} + c\,\dot T_k + h\,d_k + \delta\,(t_k - \bar t) + \varepsilon_{j,k}
+$$
+
+For the gyro, the same equation without the scale factor and misalignment terms:
+
+$$
+\bar y_{j,k} - \bar\omega_{j,k} = \sum_{n=0}^{3} b_n \Delta T_k^{\,n} + c\,\dot T_k + h\,d_k + \delta\,(t_k - \bar t) + \varepsilon_{j,k}
+$$
+
+- $d_k$ is the direction of the last ramp: −1 while cooling (and in the dwell after it), +1 while heating, 0 before the first ramp. With the backlash hysteresis model of §4, the hysteresis offset is $h\,d$ once the die has moved more than the loop width since the last reversal.
+- **Windows within 10 °C of a reversal are left out** (49 of 400): the hysteresis is still switching there, and $h\,d$ would be wrong. The loop width in the model is 6 °C.
+- $\delta$ absorbs linear drift over the run, as in §7.2.
+- $\dot T$ is the same causal 60 s difference the firmware uses (§8).
+
+All terms come from one least-squares solve per axis, so the coefficient file has exactly the format of the step test's and `compensate()` (§9) applies it unchanged.
+
+### 13.3 dT/dt and hysteresis are nearly collinear
+
+On a ramp, $\dot T$ and $d$ both flip sign with the direction. The correlation of the two regressors here is 0.85. With one ramp rate and no dwells it would be close to 1, and the fit could trade one term for the other freely.
+
+The dwells break the tie. There, $\dot T$ decays to zero while $d$ holds its sign, so the data see hysteresis without a gradient. Two ramp rates would do the same job. The right-hand panel of the figure above shows the excitation: the fit needs points both on the ±1 °C/min lines and near zero at both ends.
+
+### 13.4 The die lags the chamber, and that is fine
+
+At 1 °C/min the die runs 10 °C behind the air (self-heating removed). If the fit used the chamber temperature, every point would sit 10 °C away from where it belongs, in opposite directions on the up and down ramps. The model would then show a fake hysteresis loop 20 °C wide. Using each die's own sensor removes that. What is left is the gradient inside the package, which the dT/dt term models.
+
+### 13.5 Results
+
+Calibration terms, gyro (± = 1σ from bias wander, Monte Carlo through the same fit; truth from the answer key):
+
+| | Ramp (6.9 h) | Steps (24.7 h) | Truth |
+|---|---|---|---|
+| Bias at 25 °C, °/h | 12.8 ± 3.3, −12.2 ± 3.9, 3.7 ± 3.2 | 16.2, −6.8, 3.1 | 12.3, −8.7, 5.1 |
+| Bias slope, °/h/°C | 1.24, −0.96, 2.01 (± 0.05) | 1.08, −1.00, 1.94 | 1.2, −0.9, 2.0 |
+| dT/dt, °/h per °C/min | 1.2 ± 1.6, 4.7 ± 1.9, 4.7 ± 2.0 | 1.8, 3.5, 5.3 | 2.0, 2.5, 4.0 |
+| Hysteresis ±, °/h | 2.8 ± 1.6, 1.6 ± 1.9, 1.3 ± 1.9 | 2.6, 0.1, 4.3 | 1.5, 1.2, 2.4 |
+| Bias-curve shape error vs truth, °/h | 1.9, 3.6, 2.0 | 4.7, 2.7, 4.0 | |
+
+The ramp's bias curve is at least as good as the step cal's. It has 400 points spread over the range instead of 17, and the run is short, so less random walk builds up inside it. Its dT/dt and hysteresis are as uncertain as the step cal's: they are small effects against the same bias wander. The accel results follow the same pattern. Accel X and Z scale factor at 25 °C come out at 297.7 and 397.6 ppm from the ramp and 305.8 and 394.9 ppm from the steps, against a truth of 300 and 400 ppm.
+
+The check run (the same data, compensated twice):
+
+| Compensated, worst over the check run | Ramp coefficients | Step coefficients | Spec |
+|---|---|---|---|
+| Gyro bias | 16.2 °/h (X 9.4, Y 16.2, Z 10.7) | 13.5 °/h (X 13.5, Y 9.9, Z 12.3) | ±10 °/h, WARN for both |
+| Gyro scale factor | 4 ppm (borrowed from the step cal) | 4 ppm | ±300 ppm |
+| Accel bias | 298 µg | 218 µg | ±300 µg |
+| Accel scale factor | 64 ppm | 63 ppm | ±300 ppm |
+| Noise floor, gyro bias (95 % worst) | 23 °/h | 28 °/h | |
+
+![Check run with ramp vs step coefficients](figures/thermal_report_ramp_compare.png)
+
+The two sets of check-run points differ mostly by a **constant**. Each calibration absorbed a different random amount of bias wander into its 25 °C offset, and that offset carries straight into the check run. Neither test can do better than its own random walk. The ramp's noise floor is lower because it is shorter.
+
+### 13.6 Which test to use
+
+| Use the step test when… | Use the ramp test when… |
+|---|---|
+| You need gyro scale factor and misalignment vs temperature | Bias vs temperature is the dominant error, as it is in most MEMS IMUs |
+| You are qualifying a design and need an auditable reference model | You are calibrating units in production, where chamber hours cost money |
+| Your sensor's hysteresis or settling needs to be seen plateau by plateau | You want dense temperature coverage to catch a kink a cubic would miss |
+
+A common program, and the one this repository now demonstrates: the step test once per design, as the reference model with gyro scale factor and misalignment. Then the ramp test per unit, for bias, checked against the reference.
+
+### 13.7 Running it
+
+```bash
+python -m imusim.thermal_test scenarios/thermal_steps.json --run ramp -o data/thermal_ramp      # ~2 min, 1.2 GB
+python -m analysis.thermal_ramp data/thermal_ramp --step-coeffs data/thermal_cal/coefficients.json \
+                                --check data/thermal_check
+```
+
+Outputs in `data/thermal_ramp`: `coefficients.json`, `report.txt`, `report.json`, and `thermal_ramp_overview.png`, `thermal_ramp_gyro.png`, `thermal_ramp_accel.png`, `thermal_ramp_compare.png` and `thermal_ramp_checks.png`.
+
+![Ramp calibration, gyro](figures/thermal_report_ramp_gyro.png)
+
+In the gyro report, the top row shows the bias at every 60 s window with dT/dt, hysteresis and drift removed: blue while cooling, red while heating, gray crosses left out near reversals. The ramp fit is the colored line, the step cal is dash-dot and the truth is dashed. The bottom row shows the residual against time, with the ramps shaded. The gray crosses right after each reversal sit off zero, which is exactly why they are left out.
+
+## 14. Best-practice checklist
 
 1. Model against **die** temperature, not chamber air.
 2. Cover the full operating range plus margin. Never extrapolate a cubic.
@@ -380,23 +487,26 @@ The scale factor and misalignment are recovered almost exactly. The bias slope i
 9. Fit the dT/dt term with the same causal estimator the firmware will use.
 10. Check at **new temperatures after a new power-on**, and compare the residual with a noise floor before declaring FAIL.
 11. Record the coefficient file's valid range and source run with the coefficients.
+12. On a ramp, fit against die temperature, include dwells (or two rates) so dT/dt and hysteresis separate, and leave out the data just after each reversal.
 
-## 14. How this maps onto the repository
+## 15. How this maps onto the repository
 
 | File | Role |
 |---|---|
-| `scenarios/thermal_steps.json` | Profiles (cal and check), chamber, IMU thermal model, measurement sequence, spec limits |
+| `scenarios/thermal_steps.json` | Profiles (cal, check and ramp), chamber, IMU thermal model, measurement sequence, spec limits |
 | `imusim/thermal_test.py` | Schedule builder, chamber and die thermal model, `ThermalSensor` error model, `backlash` hysteresis, data generation |
 | `analysis/thermal.py` | Plateau regression, temperature fits, dT/dt and hysteresis, `compensate()`, check run, noise-floor Monte Carlo |
 | `analysis/thermal_plots.py` | The PNG report |
-| `tests/test_thermal.py` | Hysteresis operator, schedule, plateau solve, compensation round trip |
+| `analysis/thermal_ramp.py`, `analysis/thermal_ramp_plots.py` | Ramp test: window rows, global regression, wander Monte Carlo, comparison with the step cal and on the check run |
+| `tests/test_thermal.py` | Hysteresis operator, step and ramp schedules, plateau solve, ramp regression, compensation round trip |
 
 ```bash
 python -m imusim.thermal_test scenarios/thermal_steps.json --run cal   -o data/thermal_cal     # ~5 min, 2.6 GB
 python -m imusim.thermal_test scenarios/thermal_steps.json --run check -o data/thermal_check   # ~3 min, 1.7 GB
+python -m imusim.thermal_test scenarios/thermal_steps.json --run ramp  -o data/thermal_ramp    # ~2 min, 1.2 GB
 ```
 
-## 15. References
+## 16. References
 
 **IEEE standards** (paywalled; IEEE Xplore):
 

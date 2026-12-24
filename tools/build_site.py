@@ -335,6 +335,88 @@ def export_thermal(cal_path, check_path):
     return TH.to_jsonable(out)
 
 
+def export_thermal_ramp(ramp_path, cal_path, check_path):
+    """Display-ready thermal ramp test: static ramp calibration, compared with the step calibration on the same check run."""
+    from analysis import thermal as TH
+    from analysis import thermal_ramp as TR
+    t0 = time.time()
+    step = json.loads((Path(cal_path) / "coefficients.json").read_text())
+    res = TR.analyze(ramp_path, step, check_path)
+    rows, coef, m = res["rows"], res["coef"], res["meta"]
+    d = np.array([rw["dir"] for rw in rows])
+    t_h = np.array([rw["t"] for rw in rows]) / 3600
+    T = res["temps"]
+    k = 4
+    temps = {"t_h": r_(np.asarray(T["t_h"])[::k], 5), "chamber": r_(np.asarray(T["chamber"])[::k], 4),
+             "gyro": [r_(np.asarray(T["gyro"])[::k, j], 4) for j in range(3)],
+             "rate": [r_(np.asarray(T["rate_gyro"])[::k, j], 3) for j in range(3)]}
+    use_g = np.array([rw["use_gyro"] for rw in rows])
+    lag = {"t_h": r_(t_h, 5), "lag": r_(np.where(use_g, res["lag"]["lag_c"], np.nan), 4), "lag_out": r_(np.where(~use_g, res["lag"]["lag_c"], np.nan), 4)}
+    tr = res.get("truth", {})
+    cal = {}
+    for s in ("gyro", "accel"):
+        f, c = res["fits"][s], coef[s]
+        use = f["use"]
+        grid = np.linspace(-36, 93, 66)
+        per = []
+        for j in range(3):
+            Tp, bp = np.round(f["T"][:, j], 3), f["bias_pts"][:, j]
+            x = np.unique(np.r_[Tp, grid])
+            idx = np.searchsorted(x, Tp)
+            pts = {n: np.full(len(x), np.nan) for n in ("cool", "heat", "start", "out")}
+            for i_, b_, dd, u_ in zip(idx, bp, d, use):
+                pts["out" if not u_ else "cool" if dd < 0 else "heat" if dd > 0 else "start"][i_] = b_
+            rng = (x >= f["T"][use, j].min() - 2) & (x <= f["T"][use, j].max() + 2)
+            v = {"x": r_(x, 5), **{n: r_(a_, 5) for n, a_ in pts.items()},
+                 "ramp": r_(np.where(rng, np.polyval(c["bias_poly"][j], x - 25), np.nan), 5),
+                 "step": r_(np.where(rng, np.polyval(step[s]["bias_poly"][j], x - 25), np.nan), 5)}
+            if s in tr:
+                v["truth"] = r_(np.interp(x, tr[s]["T"], tr[s]["bias"][:, j]), 5)
+            v["resid"] = r_(np.where(use, f["resid"][:, j], np.nan), 4)
+            v["resid_out"] = r_(np.where(~use, f["resid"][:, j], np.nan), 4)
+            per.append(v)
+        sg = res.get("sigma", {}).get(s)
+        terms = {"ramp": {"rate": c["rate_coeff"], "hyst": [abs(v) for v in c["hysteresis_half_width"]],
+                          "tc1": [p[2] for p in c["bias_poly"]], "b25": [p[3] for p in c["bias_poly"]],
+                          "rate_sd": sg["rate"] if sg else None, "hyst_sd": sg["hyst"] if sg else None,
+                          "tc1_sd": sg["tc1"] if sg else None, "b25_sd": sg["bias25"] if sg else None, "rms": f["resid_rms"]},
+                 "step": {"rate": step[s]["rate_coeff"], "hyst": [abs(v) for v in step[s]["hysteresis_half_width"]],
+                          "tc1": [p[2] for p in step[s]["bias_poly"]], "b25": [p[3] for p in step[s]["bias_poly"]],
+                          "hyst_sd": step[s].get("hysteresis_sigma_wander")}}
+        if s in tr:
+            key = json.loads((Path(ramp_path) / "answer_key.json").read_text())["scenario"][s]["thermal"]
+            kk = "deg_per_hr" if s == "gyro" else "ug"
+            terms["truth"] = {"rate": tr[s]["rate_coeff"], "hyst": tr[s]["hysteresis_half_width"],
+                              "tc1": key[f"bias_tc1_{kk}_per_c"], "b25": key[f"bias_{kk}"]}
+        if s == "accel":
+            terms["sf"] = {"ramp": c["sf_poly_ppm"], "step": step[s]["sf_poly_ppm"],
+                           "truth": [[key["sf_tc2_ppm_per_c2"][j], key["sf_tc1_ppm_per_c"][j], key["sf_ppm"][j]] for j in range(3)] if s in tr else None}
+        cal[s] = {"axes": per, "terms": terms, "vs_truth": {n: v[s] for n, v in res.get("vs_truth", {}).items()}}
+    cmp_ = {}
+    for s, u in (("gyro", 1 / TH.DPH), ("accel", 1 / TH.UG)):
+        out = {}
+        for name, R in (("ramp", res["check_ramp"]), ("step", res["check_step"])):
+            Tk = np.array([p[s]["T"] for p in R["comp"]])
+            o = np.argsort(Tk[:, 0])
+            b = np.array([p[s]["b"] * u for p in R["comp"]])[o]
+            out[name] = {"bias": [r_(b[:, j], 5) for j in range(3)], "floor": R.get("floor", {}).get(s),
+                         "sf": [r_(((np.array([np.diag(p[s]["K"]) for p in R["comp"]])[o, j]) - 1) * 1e6, 5) for j in range(3)]}
+            out["T"] = [r_(Tk[o, j], 4) for j in range(3)]
+            out["setpoint_c"] = [R["meta"]["plateaus"][i]["setpoint_c"] for i in o]
+        cmp_[s] = out
+    cmp_["turn_on"] = res["check_ramp"].get("truth", {}).get("turn_on")
+    out = {"meta": {"scenario": "thermal_ramp", "kind": "thermal_ramp", "description": m["description"], "duration_s": float(m["duration_s"]),
+                    "legs": m["legs"], "measure": m["measure"], "spec_limits": m["spec_limits"], "chamber": m["chamber"],
+                    "step_cal_s": float(json.loads((Path(cal_path) / "test_meta.json").read_text())["duration_s"]),
+                    "check_s": float(res["check_ramp"]["meta"]["duration_s"]), "excl_c": TR.EXCL_C,
+                    "lag": {k_: v for k_, v in res["lag"].items() if k_ != "lag_c"}, "rate_hyst_corr": coef["rate_hyst_correlation"],
+                    "n_rows": len(rows), "n_out": int((~use_g).sum()), "gyro": m["gyro"],
+                    "built_utc": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())},
+           "checks": res["checks"], "temps": temps, "lag": lag, "cal": cal, "compare": cmp_}
+    print(f"thermal ramp export {time.time() - t0:.0f} s")
+    return TH.to_jsonable(out)
+
+
 def r_(x, sig=5):
     return r(x, sig)
 
@@ -423,15 +505,18 @@ def build_index():
         m = json.loads(p.read_text())["meta"]
         hrs = m["duration_s"] / 3600
         if m.get("kind") == "thermal":
-            sets.append({"id": m["scenario"], "file": p.name, "kind": "thermal", "label": "Thermal", "duration_s": m["duration_s"],
+            sets.append({"id": m["scenario"], "file": p.name, "kind": "thermal", "label": "Steps", "duration_s": m["duration_s"],
                          "title": "Thermal step test: calibration and check run"})
+        elif m.get("kind") == "thermal_ramp":
+            sets.append({"id": m["scenario"], "file": p.name, "kind": "thermal_ramp", "label": "Ramp", "duration_s": m["duration_s"],
+                         "title": "Thermal ramp test: static calibration, compared with the step test"})
         elif m.get("kind") == "vibe":
             sets.append({"id": m["scenario"], "file": p.name, "kind": "vibe", "label": "Vibe", "duration_s": m["duration_s"],
                          "title": f"Random vibration test ({m['profile']['name']}, {m['profile']['grms']:.2f} grms)"})
         else:
             sets.append({"id": m["scenario"], "file": p.name, "kind": "noise", "label": f"{hrs:g} h", "duration_s": m["duration_s"],
                          "title": f"{hrs:g}-hour static noise test"})
-    sets.sort(key=lambda s: ({"noise": 0, "vibe": 1, "thermal": 2}[s["kind"]], s["duration_s"]))
+    sets.sort(key=lambda s: ({"noise": 0, "vibe": 1, "thermal": 2, "thermal_ramp": 3}[s["kind"]], s["duration_s"]))
     noise = [s for s in sets if s["kind"] == "noise"]
     (SITE / "data" / "index.json").write_text(json.dumps(
         {"datasets": sets, "default": (noise or sets)[-1]["id"] if sets else None}, indent=1))
@@ -459,11 +544,11 @@ def main():
         for d in a.datasets:
             kind = metas[d].get("kind", "noise")
             if kind == "thermal":
-                if metas[d].get("run") != "cal":
+                if metas[d].get("run") not in ("cal", "ramp"):
                     continue
-                if "check" not in th:
-                    raise SystemExit("thermal export needs both the cal and the check dataset folders")
-                res = export_thermal(d, th["check"])
+                if "check" not in th or "cal" not in th:
+                    raise SystemExit("thermal export needs the cal and check dataset folders (and the ramp folder for the ramp test)")
+                res = export_thermal(d, th["check"]) if metas[d]["run"] == "cal" else export_thermal_ramp(d, th["cal"], th["check"])
             else:
                 res = export_vibe(d) if kind == "vibe" else export(Dataset(d))
             out = SITE / "data" / f"{res['meta']['scenario']}.json"

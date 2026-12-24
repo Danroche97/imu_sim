@@ -355,6 +355,7 @@ def residual_floor(scn, coef, check_meta, ests, n_mc=400, fs=0.1, seed=1):
         K = np.array(scn[sensor][kk]) / 60
         ton = np.array(scn[sensor]["thermal"][kt])
         cw = np.array(c["cal_plateaus"]["t_meas_s"]); cT = np.array(c["cal_plateaus"]["T_die"])
+        Xe = np.array(c["cal_plateaus"]["X_extra"]) if "X_extra" in c["cal_plateaus"] else None   # (n, 3, k) extra regressors (ramp fit)
         kw = np.array([[p["t_meas0_s"], p["t_meas1_s"]] for p in check_meta["plateaus"]])
         kT = np.array([e[sensor]["T"] for e in ests])
         sg = np.array([{"down": -1.0, "up": 1.0}.get(p["approach"], 0.0) for p in check_meta["plateaus"]])
@@ -368,7 +369,8 @@ def residual_floor(scn, coef, check_meta, ests, n_mc=400, fs=0.1, seed=1):
             bc, bk = win_mean(xc, cw), win_mean(xk, kw)
             e = np.empty_like(bk)
             for j in range(3):
-                X = np.column_stack([(cT[:, j] - T_REF) ** k for k in range(BIAS_DEG, -1, -1)] + [th - th.mean()])
+                X = np.column_stack([(cT[:, j] - T_REF) ** k for k in range(BIAS_DEG, -1, -1)] + [th - th.mean()]
+                                    + ([Xe[:, j, :]] if Xe is not None else []))
                 cf, *_ = np.linalg.lstsq(X, bc[:, j], rcond=None)
                 e[:, j] = np.polyval(cf[:BIAS_DEG + 1], kT[:, j] - T_REF)
             res.append(bk - e + rng.standard_normal(3) * ton + hyst)

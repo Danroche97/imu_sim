@@ -69,3 +69,32 @@ def test_plateau_solve_recovers_bias_and_matrix():
     assert np.allclose(est["accel"]["b"], b_a, atol=1e-10)
     assert np.allclose(est["accel"]["K"][:, [0, 2]], K_a[:, [0, 2]], atol=1e-10)
     assert np.all(np.isnan(est["accel"]["K"][:, 1]))       # accel Y column unobservable on this mounting
+
+
+def test_ramp_schedule_is_static_and_spans_the_cal_range():
+    knots, segs, legs, T_end = build_schedule(SCN, "ramp")
+    _, _, plateaus, _ = build_schedule(SCN, "cal")
+    sp = [p["setpoint_c"] for p in plateaus]
+    to = [L["to_c"] for L in legs]
+    assert min(to) == min(sp) and max(to) == max(sp)                   # same thermal range as the step cal
+    assert all(s["outer_rate"] == 0 for s in segs)                      # no rate steps
+    assert {s["kind"] for s in segs} <= {"static", "move"}
+    t = [s["t0"] for s in segs]
+    assert np.all(np.diff(t) > 0) and segs[-1]["t1"] <= T_end + 1e-9
+    assert [L["direction"] for L in legs] == ["hold", "down", "up", "down"]
+
+
+def test_ramp_regression_recovers_known_terms():
+    """Noiseless rows built from the model: the global fit returns the bias cubic, dT/dt and hysteresis."""
+    from analysis.thermal_ramp import design
+    rng = np.random.default_rng(0)
+    n = 300
+    T = np.r_[np.linspace(31, -34, n // 3), np.linspace(-34, 91, n // 3), np.linspace(91, 31, n // 3)]
+    rate = np.r_[np.full(n // 3, -1.0), np.full(n // 3, 1.0), np.full(n // 3, -1.0)] * (rng.random(n) > 0.3)
+    d = np.r_[np.full(n // 3, -1.0), np.full(n // 3, 1.0), np.full(n // 3, -1.0)]
+    rows = [{"T_gyro": np.full(3, T[k]), "rate_gyro": np.full(3, rate[k]), "dir": d[k], "t": 60.0 * k} for k in range(n)]
+    X, names = design(rows, "gyro", 0, {"sf_axes": [], "mis_cols": []})
+    true = {"b3": -2e-4, "b2": 0.015, "b1": 1.2, "b0": 12.3, "rate": 2.0, "hyst": 1.5, "drift": 0.0}
+    y = X @ np.array([true[k] for k in names])
+    cf, *_ = np.linalg.lstsq(X, y, rcond=None)
+    assert np.allclose(cf, [true[k] for k in names], atol=1e-8)

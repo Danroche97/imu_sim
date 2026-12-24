@@ -279,3 +279,30 @@ ax.legend(fontsize=8.5, frameon=False, loc="upper left")
 vstyle(ax)
 fig.savefig(OUT / "thermal_profile.png", dpi=150)
 plt.close(fig)
+
+# ---------------------------------------------------------------- thermal ramp vs step profile
+knr, segr, legs, Tr_end = build_schedule(SCN_T, "ramp")
+thr = thermal_history(SCN_T, knr, Tr_end)
+fig, axs = plt.subplots(1, 2, figsize=(13, 4.4), constrained_layout=True, gridspec_kw={"width_ratios": [1.6, 1]})
+ax = axs[0]
+ax.plot(hrs, th["gyro"][:, 0], color=TXT2, lw=1.2, label=f"step cal: gyro X die, {T_end / 3600:.1f} h")
+ax.plot(thr["t"] / 3600, thr["setpoint"], color=TXT2, lw=1, ls="--", label="ramp: chamber setpoint")
+ax.plot(thr["t"] / 3600, thr["gyro"][:, 0], color=C_IA, lw=1.8, label=f"ramp: gyro X die, {Tr_end / 3600:.1f} h")
+ax.set_xlabel("hours", color=TXT2)
+ax.set_ylabel("°C", color=TXT2)
+ax.set_title("Same range, a quarter of the time: static ramp (1 °C/min, 1 h dwells) vs the step cal", loc="left", fontsize=10.5, color=TXT)
+ax.legend(fontsize=8.5, frameon=False, loc="lower right")
+vstyle(ax)
+ax = axs[1]
+rate = thr["gyro_rate"][:, 0]
+ax.plot(thr["gyro"][:, 0], rate, color=C_IA, lw=1.4)
+for t_, lab in ((1.0, "cooling ramp"), (3.4, "heating ramp"), (1.8, "−40 °C dwell"), (4.9, "+85 °C dwell")):
+    i = int(t_ * 3600 * 10)
+    ax.annotate(lab, (thr["gyro"][i, 0], rate[i]), xytext=(6, 6 if rate[i] >= 0 else -12), textcoords="offset points", fontsize=8.5, color=TXT2)
+ax.axhline(0, color=TXT2, lw=0.8)
+ax.set_xlabel("gyro X die temperature (°C)", color=TXT2)
+ax.set_ylabel("die dT/dt (°C/min)", color=TXT2)
+ax.set_title("What the ramp excites: dT/dt by temperature", loc="left", fontsize=10.5, color=TXT)
+vstyle(ax)
+fig.savefig(OUT / "thermal_ramp_profile.png", dpi=150)
+plt.close(fig)

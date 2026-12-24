@@ -28,9 +28,17 @@
    "id": "thermal_steps",
    "file": "thermal_steps.json",
    "kind": "thermal",
-   "label": "Thermal",
+   "label": "Steps",
    "duration_s": 139122.0,
    "title": "Thermal step test: calibration and check run"
+  },
+  {
+   "id": "thermal_ramp",
+   "file": "thermal_ramp.json",
+   "kind": "thermal_ramp",
+   "label": "Ramp",
+   "duration_s": 24900.0,
+   "title": "Thermal ramp test: static calibration, compared with the step test"
   }
  ],
  "default": "noise_test_72h"

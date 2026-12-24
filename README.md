@@ -6,7 +6,7 @@ This project simulates IMU lab tests and analyzes the results:
 - **per-sensor temperatures** and housekeeping data (10 Hz)
 - an **answer key** that holds every injected error, so an analysis can be scored against it
 
-**Demo app:** https://danroche97.github.io/imu_sim/ is a static viewer for the test results and guides. It installs to a phone's Home Screen and works offline. A switch at the top picks the dataset: the 6 h and 72 h noise tests, the random vibration test, or the thermal step test. It's built from `site/` by `python tools/build_site.py data/noise_test_6h data/noise_test_72h data/vibe_navmat data/thermal_cal data/thermal_check` (needs `npm install` in `tools/` for KaTeX) and served by GitHub Pages from the `main` branch (the root `index.html` redirects to `site/`).
+**Demo app:** https://danroche97.github.io/imu_sim/ is a static viewer for the test results and guides. It installs to a phone's Home Screen and works offline. A switch at the top picks the dataset: the 6 h and 72 h noise tests, the random vibration test, the thermal step test, or the thermal ramp test. It's built from `site/` by `python tools/build_site.py data/noise_test_6h data/noise_test_72h data/vibe_navmat data/thermal_cal data/thermal_check data/thermal_ramp` (needs `npm install` in `tools/` for KaTeX) and served by GitHub Pages from the `main` branch (the root `index.html` redirects to `site/`).
 
 Errors are added through a scenario JSON file, one term at a time. The first scenario is a 6-hour static noise test. The second is the same test run for 72 h, to show what record length buys (guide §5.4). The third is a random vibration test on a shaker (NAVMAT P-9492, 6.06 grms, one run per axis).
 
@@ -21,6 +21,8 @@ python -m imusim.thermal_test scenarios/thermal_steps.json --run cal -o data/the
 python -m imusim.thermal_test scenarios/thermal_steps.json --run check -o data/thermal_check   # ~3 min, ~1.7 GB
 python -m analysis.thermal cal data/thermal_cal                                 # -> coefficients.json, report, thermal_cal_*.png
 python -m analysis.thermal check data/thermal_check --coeffs data/thermal_cal/coefficients.json   # -> thermal_check*.png
+python -m imusim.thermal_test scenarios/thermal_steps.json --run ramp -o data/thermal_ramp      # ~2 min, ~1.2 GB
+python -m analysis.thermal_ramp data/thermal_ramp --step-coeffs data/thermal_cal/coefficients.json --check data/thermal_check   # -> thermal_ramp_*.png
 python -m pytest -q tests
 ```
 
@@ -38,7 +40,8 @@ python -m pytest -q tests
 | `analysis/plots.py`, `analysis/filters.py` | Raw-rate/TMA, PSD and ADEV plots; triangular moving average, log-binned Welch PSD |
 | `imusim/vibe.py` | Random vibration: profile math (breakpoints, dB/oct, exact grms), Gaussian drive synthesis, fixture SDOF, IMU vibration model (K2, g and g² sensitivity, output filter, range), per-axis runs |
 | `analysis/vibe.py`, `analysis/vibe_plots.py` | Vibe analysis: input PSD vs tolerance, PDF/kurtosis, fixture H1 and SDOF fit, rectification fits, IMU PSD/ASD, accel FRF and delay, pre/post shift with its noise floor, checks |
-| `imusim/thermal_test.py` | Thermal step test: chamber profile and table schedule, die lag and self-heating, `ThermalSensor` (cubic bias, quadratic SF, misalignment, dT/dt, hysteresis, turn-on), cal and check runs |
+| `imusim/thermal_test.py` | Thermal step and ramp tests: chamber profile and table schedule, die lag and self-heating, `ThermalSensor` (cubic bias, quadratic SF, misalignment, dT/dt, hysteresis, turn-on), cal and check runs |
+| `analysis/thermal_ramp.py`, `analysis/thermal_ramp_plots.py` | Thermal ramp analysis: one global regression over 60 s static windows (bias cubic, accel SF and misalignment, dT/dt, hysteresis, drift), wander Monte Carlo, comparison with the step cal and on the check run |
 | `analysis/thermal.py`, `analysis/thermal_plots.py` | Thermal analysis: per-plateau b and K regression, polynomial fits vs die temperature, hysteresis, dT/dt, `coefficients.json`, compensation, check run with noise-floor Monte Carlo |
 | `scenarios/*.json` | Test definitions |
 | `docs/noise_test_guide.md` | **Start here:** the noise-test procedure, Allan variance math, units, naming conventions, MEMS IPG/OPG notes, references |
@@ -141,9 +144,23 @@ Thermal step test in a chamber on the 2-axis table. The **cal run** (24.7 h, unc
 - **Hysteresis is measured directly** as the heating-minus-cooling difference at 7 matched setpoints. It is quoted with a Monte Carlo 1σ (~1.6–2.0 °/h for the gyros), because in a single loop slow bias wander can mimic it.
 - **Accel Y scale factor is not observable** on this 2-axis mounting: Y lies on the inner axis and never sees gravity. A second, re-indexed mounting is needed.
 
+## Scenario 5: `thermal_ramp` (results)
+Static thermal ramp over the same range as the step cal: 25 → −40 → +85 → 25 °C at 1 °C/min with 1 h dwells at the extremes, while the table cycles Z up / Z down / X up / X down (60 s each) the whole time. **6.9 h** instead of 24.7 h. One least-squares fit per axis over 400 windows gives bias(T), accel scale factor and misalignment, dT/dt, hysteresis and drift. Both calibrations are then applied to the same check run. See `docs/thermal_test_guide.md` §13.
+
+| Check run, compensated (worst) | Ramp coefficients | Step coefficients | Spec |
+|---|---|---|---|
+| Gyro bias | 16.2 °/h | 13.5 °/h | ±10 °/h (WARN for both: noise floor 23 / 28 °/h) |
+| Accel bias | 298 µg | 218 µg | ±300 µg |
+| Accel scale factor (X, Z) | 64 ppm | 63 ppm | ±300 ppm |
+
+- **The bias model is as good in a quarter of the time.** The shape of the ramp's gyro bias curve is within 1.9–3.6 °/h of the truth (steps: 2.7–4.7). The two calibrations differ on the check run mostly by a constant: the random bias wander each one absorbed into its 25 °C offset.
+- **A static ramp cannot give gyro scale factor or misalignment.** The IMU sees only Earth rate. The ramp coefficient file borrows them from the step cal. This is the usual split: a step test per design, a ramp per unit.
+- **dT/dt and hysteresis are nearly collinear on a ramp** (both flip with direction; r = 0.85 here). The dwells, where dT/dt falls to zero but the hysteresis state holds, separate them. Windows within 10 °C of a reversal are left out because the hysteresis is still switching there.
+- The die lags the chamber by 10 °C at 1 °C/min. Fitting against each die's own temperature sensor removes it.
+
 ## Roadmap (suggested order)
 1. **Multi-position static test** (6-position tumble or 12-point). Estimate accel bias, scale factor and misalignment, plus the true `C_PB`.
 2. **Rate-transfer test** (± rate steps on each axis). Estimate gyro scale factor, misalignment and g-sensitivity. This step adds lever-arm terms to `frames.ideal_imu`.
-3. **Thermal**: the step (soak) test is done (Scenario 4). Next is the continuous ramp test with static positions, checked against the step-test coefficients.
+3. **Thermal**: the step (soak) test and the static ramp test are done (Scenarios 4 and 5). Next could be a ramp with continuous rotation, so a per-unit test gets gyro scale factor too.
 4. **Sensor-level effects**: quantization (integer output with LSB), SF nonlinearity and asymmetry. Clipping, anti-alias filtering and vibration rectification are now in the vibe scenario; next would be sine sweeps and shock.
 5. **Timing**: clock drift and jitter between the IMU and the table, dropped samples, status flags. Data from a real IMU will need all of these.

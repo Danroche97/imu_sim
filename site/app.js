@@ -27,9 +27,9 @@ async function pickDS(id) {
   DS.cur = id;
   try { localStorage.setItem("dataset", id); } catch (e) { /* private mode */ }
   document.querySelectorAll("#dsw button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === id));
-  const L = isVibe() ? VTITLES : isThermal() ? TTITLES : { home: "Home", health: "Health", signals: "Signals", noise: "Noise", learn: "Learn" };
+  const L = isVibe() ? VTITLES : isThermal() ? TTITLES : isRamp() ? RTITLES : { home: "Home", health: "Health", signals: "Signals", noise: "Noise", learn: "Learn" };
   document.querySelectorAll(".tabbar a").forEach((a) => { $("span", a).textContent = L[a.dataset.tab]; });
-  document.title = isVibe() ? "IMU Lab: random vibration" : isThermal() ? "IMU Lab: thermal test" : "IMU Noise Lab";
+  document.title = isVibe() ? "IMU Lab: random vibration" : isThermal() ? "IMU Lab: thermal step test" : isRamp() ? "IMU Lab: thermal ramp test" : "IMU Noise Lab";
 }
 const isVibe = () => D && D.meta.kind === "vibe";
 const VTITLES = { home: "Home", health: "Health", signals: "Input", noise: "IMU", learn: "Learn" };
@@ -278,7 +278,10 @@ function route() {
   let [tab, sub] = (location.hash || "#home").slice(1).split("/");
   if (LEGACY[tab]) [tab, sub] = LEGACY[tab];
   if (!TITLES[tab]) tab = "home";
-  if (isThermal()) {
+  if (isRamp()) {
+    if (sub && tab === "health") S.rHealth = sub;
+    if (sub && tab === "signals") S.rCal = sub;
+  } else if (isThermal()) {
     if (sub && tab === "health") S.tHealth = sub;
     if (sub && tab === "signals") S.tCal = sub;
     if (sub && tab === "noise") S.tChk = sub;
@@ -300,11 +303,11 @@ function render(keep = false) {
   const y = scrollY;
   live.forEach(({ u, ro }) => { ro.disconnect(); u.destroy(); });
   live = [];
-  $("#title").textContent = (isVibe() ? VTITLES : isThermal() ? TTITLES : TITLES)[tab];
+  $("#title").textContent = (isVibe() ? VTITLES : isThermal() ? TTITLES : isRamp() ? RTITLES : TITLES)[tab];
   document.querySelectorAll(".tabbar a").forEach((a) => a.classList.toggle("active", a.dataset.tab === tab));
   main.innerHTML = "";
   if (changed) { main.style.animation = "none"; void main.offsetWidth; main.style.animation = ""; }
-  (isVibe() && VVIEWS[tab] ? VVIEWS : isThermal() && TVIEWS[tab] ? TVIEWS : VIEWS)[tab](main);
+  (isVibe() && VVIEWS[tab] ? VVIEWS : isThermal() && TVIEWS[tab] ? TVIEWS : isRamp() && RVIEWS[tab] ? RVIEWS : VIEWS)[tab](main);
   if (changed && !keep) scrollTo(0, 0); else scrollTo(0, y);
   lastTab = tab;
 }
@@ -474,8 +477,8 @@ const VIEWS = {
         <div class="d">Procedure, units (°/√h, the √2 trap), Allan variance math, every noise term and its other names, IEEE references</div></span>${chev}</a>
       <a class="row" href="learn/random_vibe_guide.html"><span class="ic green">${wave}</span><span class="body"><div class="t">The random vibration test</div>
         <div class="d">Profiles and grms math (dB/octave), Gaussian statistics, tolerances and DOF, fixture transmissibility and Miles' equation, VRE and g² sensitivity, aliasing, standards</div></span>${chev}</a>
-      <a class="row" href="learn/thermal_test_guide.html"><span class="ic warn">${therm}</span><span class="body"><div class="t">The thermal step test</div>
-        <div class="d">Thermal error model, choosing range and steps, soak criteria, plateau regression, polynomial fits, hysteresis, dT/dt, compensation, the check run and its noise floor</div></span>${chev}</a>
+      <a class="row" href="learn/thermal_test_guide.html"><span class="ic warn">${therm}</span><span class="body"><div class="t">The thermal tests: steps and ramp</div>
+        <div class="d">Thermal error model, choosing range and steps, soak criteria, plateau regression, polynomial fits, hysteresis, dT/dt, compensation, the check run and its noise floor; the static ramp alternative and how the two compare</div></span>${chev}</a>
       <a class="row" href="learn/mems_gyro_primer.html"><span class="ic orange">${gyro}</span><span class="body"><div class="t">MEMS gyroscope primer</div>
         <div class="d">Input, drive and output axes; the proof mass; comb drives; Coriolis equations; error sources; IPG vs. OPG</div></span>${chev}</a>
     </div>`);
@@ -487,6 +490,10 @@ const VIEWS = {
     if (isThermal()) {
       add(main, `<div class="card"><img class="figure" src="learn/figures/thermal_profile.png" alt="Thermal calibration profile and hysteresis loop"></div>`);
       add(main, `<div class="card"><img class="figure" src="learn/figures/thermal_report_check.png" alt="Check run: uncompensated vs compensated"></div>`);
+    }
+    if (isRamp()) {
+      add(main, `<div class="card"><img class="figure" src="learn/figures/thermal_ramp_profile.png" alt="Ramp test profile vs step test profile"></div>`);
+      add(main, `<div class="card"><img class="figure" src="learn/figures/thermal_report_ramp_compare.png" alt="Check run compensated with ramp vs step coefficients"></div>`);
     }
     if (isVibe()) {
       add(main, `<div class="card"><img class="figure" src="learn/figures/vibe_profiles.png" alt="NAVMAT and GEVS random vibration profiles"></div>`);
@@ -502,7 +509,8 @@ const VIEWS = {
       <p style="margin-top:0">This is a demonstration built from <b>simulated</b> data. No real sensor was measured. The simulation injects known
       noise (the answer key), so every estimate can be scored.</p>
       <p>Scenario <b>${esc(m.scenario)}</b>: ${esc(m.description)}</p>
-      <p>${m.kind === "thermal" ? `Chamber ramps ${m.chamber.ramp_c_per_min} °C/min, ${m.chamber.soak_s / 60} min soak per plateau, then 4 static positions and ±${m.measure.rates_dps.join("/")} °/s rate steps on the 2-axis table inside the chamber.
+      <p>${m.kind === "thermal_ramp" ? `Chamber ${m.legs.filter((l) => l.direction !== "hold").map((l) => `→ ${l.to_c} °C`).join(" ")} at 1 °C/min with dwells, while the 2-axis table cycles 4 static positions (${m.measure.static_s} s each). No rate steps.
+      Streams: IMU 1000 Hz, housekeeping (die temperatures) 10 Hz, table truth with chamber air temperature 100 Hz.` : m.kind === "thermal" ? `Chamber ramps ${m.chamber.ramp_c_per_min} °C/min, ${m.chamber.soak_s / 60} min soak per plateau, then 4 static positions and ±${m.measure.rates_dps.join("/")} °/s rate steps on the 2-axis table inside the chamber.
       Streams: IMU 1000 Hz, housekeeping (die temperatures) 10 Hz, table truth with chamber air temperature 100 Hz.` : m.kind === "vibe" ? `Profile ${esc(m.profile.name)}, ${m.profile.grms.toFixed(2)} grms, one ${m.run_s} s run per axis on an electrodynamic shaker.
       Streams: IMU ${m.rates_hz.imu} Hz, vibration DAQ (control + monitor accelerometers) ${m.rates_hz.vib_daq || 8000} Hz, housekeeping 10 Hz.`
       : `Site latitude ${m.site.latitude_deg}°, g = ${m.site.gravity_m_s2.toFixed(5)} m/s². ${esc(m.table.type)} rate table, zero heading ${m.table.zero_heading_deg}°.
@@ -1216,3 +1224,150 @@ function tscore(main) {
       <div class="sub" style="margin-top:6px">green within 10 % (35 % for the noise-limited terms) · amber within 35 %</div></section>`);
   }
 }
+
+// ================================================================== thermal ramp test views
+Object.assign(S, { rHealth: "checks", rCal: "bias" });
+const isRamp = () => D && D.meta.kind === "thermal_ramp";
+const RTITLES = { home: "Home", health: "Health", signals: "Cal", noise: "Compare", learn: "Learn" };
+function rampBiasSeries(V, j, mini = false) {
+  const z = mini ? 3 : 4;
+  return [
+    { label: "cooling", data: V.cool, color: COOL(), points: true, size: z },
+    { label: "heating", data: V.heat, color: HEAT(), points: true, size: z },
+    { label: "start hold", data: V.start, color: css("--ref"), points: true, size: z },
+    ...(mini ? [] : [{ label: "left out", data: V.out, color: rgba(css("--text2"), 0.45), points: true, size: 3, show: false }]),
+    { label: "ramp fit", data: V.ramp, color: color(j), width: 2, spanGaps: true },
+    ...(mini ? [] : [{ label: "step cal fit", data: V.step, color: css("--text"), dash: [6, 3, 1, 3], width: 1.2, spanGaps: true }]),
+    ...(V.truth ? [{ label: "truth", data: V.truth, color: css("--text2"), dash: [5, 4], width: 1.2, spanGaps: true }] : [])];
+}
+const pm = (v, sd, d) => v == null ? "–" : v.toFixed(d) + (sd != null ? ` <span class="small muted">±${sd.toFixed(d)}</span>` : "");
+
+const RVIEWS = {
+  home(main) {
+    const m = D.meta, C = D.checks;
+    const nPass = C.filter((c) => c.status === "PASS").length, nWarn = C.filter((c) => c.status === "WARN").length;
+    const hero = add(main, `<div class="hero">
+      <a class="status" href="#health/checks"><div class="big">${nPass}/${C.length}</div>
+        <div class="txt">Checks passed${nWarn ? ` · ${nWarn} warnings` : ""}<span>Ramp fit, terms, model vs step cal and truth, check run with both coefficient sets</span></div>${chev}</a>
+      <div class="hero-sub">Thermal ramp test: the chamber ramps 25 → −40 → +85 → 25 °C at 1 °C/min while the IMU sits on four static positions, ${(m.duration_s / 3600).toFixed(1)} h in total.
+      The same check run as the step test (${(m.check_s / 3600).toFixed(1)} h) scores both calibrations. The step calibration took ${(m.step_cal_s / 3600).toFixed(1)} h.</div></div>`);
+    hero.querySelector(".status").style.cssText = "background:transparent;border:1px solid var(--warn);color:var(--warn)";
+    const grid = add(main, '<div class="tgrid"></div>');
+    const tcard = (href, title, sub, foot = "") => add(grid, `<a class="tcard" href="${href}">
+      <div class="tc-head"><b>${title}</b>${chev}</div><div class="tc-sub">${sub}</div><div class="mini"></div>${foot}</a>`);
+    const kv = (k, v, u) => `<div class="kv"><span class="k">${k}</span><span class="v">${v}<small>${u}</small></span></div>`;
+    const T = D.temps;
+    let c = tcard("#health/profile", "Temperature profile", "Chamber air and gyro die temperatures",
+      `<div class="tc-foot">${kv("Ramp", "1", "°C/min")}${kv("Die lag", m.lag.max_lag_c.toFixed(0), "°C")}</div>`);
+    plot($(".mini", c), { mini: true, x: T.t_h, series: [{ label: "air", data: T.chamber, color: css("--ref"), width: 1 }, { label: "die", data: T.gyro[0], color: color(0), width: 1.4 }] });
+    const V = D.cal.gyro.axes[2];
+    c = tcard("#signals/bias", "Bias vs temperature", "Gyro Z: one point per 60 s static window, cubic fit",
+      `<div class="tc-foot">${kv("Points", m.n_rows, "")}${kv("Fit rms", D.cal.gyro.terms.ramp.rms[2].toFixed(1), "°/h")}</div>`);
+    plot($(".mini", c), { mini: true, x: V.x, series: rampBiasSeries(V, 2, true) });
+    const K = D.compare.gyro, L = m.spec_limits.gyro_bias_deg_per_hr;
+    const worst = (s, n) => Math.max(...D.compare[s][n].bias.flat().map(Math.abs));
+    c = tcard("#noise", "Ramp vs steps", "Check run gyro X, compensated with each calibration",
+      `<div class="tc-foot">${kv("Ramp worst", worst("gyro", "ramp").toFixed(1), "°/h")}${kv("Steps worst", worst("gyro", "step").toFixed(1), "°/h")}</div>`);
+    plot($(".mini", c), { mini: true, x: K.T[0], yrange: [-25, 25], series: [
+      { label: "ramp", data: K.ramp.bias[0], color: color(0), width: 1.2, points: true, size: 5 },
+      { label: "step", data: K.step.bias[0], color: css("--text2"), width: 1, dash: [4, 3], points: true, size: 4 },
+      { label: "+", data: konst(K.T[0], L), color: css("--pass"), dash: [4, 3], width: 1 },
+      { label: "−", data: konst(K.T[0], -L), color: css("--pass"), dash: [4, 3], width: 1 }] });
+    add(grid, `<a class="tcard" href="#noise"><div class="tc-head"><b>Cost</b>${chev}</div>
+      <div class="tc-sub">Chamber time for the calibration run</div>
+      <div class="bignum">${(m.duration_s / 3600).toFixed(1)}<small> h ramp vs ${(m.step_cal_s / 3600).toFixed(1)} h steps</small></div>
+      <div class="tc-sub">The ramp gets the same bias model in a quarter of the time. It cannot give gyro scale factor or misalignment: a static IMU only sees Earth rate.</div></a>`);
+    add(grid, `<a class="tcard" href="learn/thermal_test_guide.html#13-the-thermal-ramp-test"><div class="tc-head"><b>How it works</b>${chev}</div>
+      <div class="tc-sub">The ramp section of the thermal guide: one global regression, dT/dt vs hysteresis, what a ramp cannot see</div>
+      <img class="thumb" src="learn/figures/thermal_ramp_profile.png" alt="Ramp test profile"></a>`);
+  },
+
+  health(main) {
+    seg(main, [["checks", "Checks"], ["profile", "Profile"]], S.rHealth,
+      (v) => { S.rHealth = v; history.replaceState(null, "", `#health/${v}`); rerender(); });
+    const m = D.meta;
+    if (S.rHealth === "profile") {
+      const T = D.temps;
+      chartCard(main, "Temperatures", "°C · chamber air and gyro die sensors",
+        { x: T.t_h, xlabel: "hours", xname: "t (h)", series: tempTraces(T) },
+        "<p>The chamber never stops. It ramps at 1 °C/min and dwells for an hour at each extreme, so the die catches up and the dT/dt term decays to zero while the hysteresis state holds. The table cycles Z up, Z down, X up and X down, 60 s each, the whole time.</p>");
+      chartCard(main, "Die temperature rate", "°C/min · causal 60 s difference",
+        { x: T.t_h, xlabel: "hours", xname: "t (h)", series: AXES.map((a, i) => ({ label: `gyro ${a}`, data: T.rate[i], color: color(i), width: 1.2 })) },
+        `<p>On the ramps the die settles at the chamber rate after a few time constants. That is the only excitation the dT/dt coefficient gets. The regressors for dT/dt and hysteresis are correlated (r = ${m.rate_hyst_corr.toFixed(2)}): both flip sign with the ramp direction. The dwells, where dT/dt goes to zero but the hysteresis state does not, are what separate them.</p>`);
+      const Lg = D.lag;
+      chartCard(main, "Die lag behind the chamber", `°C · gyro X die − air − ${m.lag.self_heating_c.toFixed(1)} °C self-heating · gray: left out of the fit`,
+        { x: Lg.t_h, xlabel: "hours", xname: "t (h)", series: [{ label: "used", data: Lg.lag, color: color(0), points: true, size: 3 },
+          { label: "left out", data: Lg.lag_out, color: css("--text2"), points: true, size: 3 }] },
+        `<p>At 1 °C/min the die runs ${m.lag.max_lag_c.toFixed(0)} °C behind the air (τ ≈ 10 min). That is why every fit uses the die's own temperature sensor. Windows within ${m.excl_c} °C of a reversal are left out (${m.n_out} of ${m.n_rows}), because the hysteresis is still switching there.</p>`);
+      return;
+    }
+    add(main, statusRows(D.checks));
+    add(main, `<div class="card small muted">The gyro bias WARN on the check run is the same as in the step test: ±${m.spec_limits.gyro_bias_deg_per_hr} °/h is tighter than this sensor's bias random walk allows. The scale-factor WARNs are by design: a static test cannot see gyro scale factor, and accel Y never sees gravity in this mounting.</div>`);
+  },
+
+  signals(main) {
+    seg(main, [["bias", "Bias"], ["resid", "Residual"], ["terms", "Terms"]], S.rCal,
+      (v) => { S.rCal = v; history.replaceState(null, "", `#signals/${v}`); rerender(); });
+    const row = add(main, '<div class="seg-row"></div>');
+    sensorSeg(row);
+    if (S.rCal !== "terms") axisSeg(row);
+    const s = S.tSensor, j = S.tAxis, Cs = D.cal[s], u = TU[s], a = AXES[j];
+    if (S.rCal === "bias") {
+      const V = Cs.axes[j], vt = Cs.vs_truth;
+      chartCard(main, `${s} ${a} bias vs die temperature`, `${u} · blue: cooling · red: heating · line: ramp fit · dash-dot: step cal fit · dashed: truth`,
+        { x: V.x, xlabel: "die temperature (°C)", xname: "T (°C)", series: rampBiasSeries(V, j) },
+        `<p>Each point is one 60 s static window. The fitted dT/dt, hysteresis and slow drift${s === "accel" ? ", plus the scale factor and misalignment from the ±1 g positions," : ""} have been removed, so what is left is the bias as a function of temperature.
+        There are ${D.meta.n_rows} windows instead of 17 plateaus, spread continuously over the range.${vt && vt.ramp ? ` Largest error of the curve's shape against the truth: ramp ${vt.ramp.shape[j].toFixed(s === "gyro" ? 1 : 0)} ${u}, steps ${vt.step.shape[j].toFixed(s === "gyro" ? 1 : 0)} ${u}.` : ""}</p>`);
+    } else if (S.rCal === "resid") {
+      const V = Cs.axes[j];
+      chartCard(main, `${s} ${a} fit residual`, `${u} vs time · rms ${Cs.terms.ramp.rms[j].toFixed(1)} · gray: left out near reversals`,
+        { x: D.lag.t_h, xlabel: "hours", xname: "t (h)", series: [{ label: "used", data: V.resid, color: color(j), points: true, size: 3 },
+          { label: "left out", data: V.resid_out, color: css("--text2"), points: true, size: 3 }] },
+        "<p>What the model leaves: white noise averaged over 60 s, bias wander, and the hysteresis switching right after each reversal (the gray points, which sit off zero because the model's ±h step is still only partly true there).</p>");
+    } else {
+      const t = Cs.terms, R = t.ramp, P = t.step, X = t.truth || {};
+      const d = s === "gyro" ? 1 : 0;
+      const tbl = (name, k, sdk, dd) => AXES.map((ax, i) => `<tr><td>${ax} ${name}</td><td class="num">${pm(R[k][i], R[sdk] ? R[sdk][i] : null, dd)}</td>
+        <td class="num">${P[k][i].toFixed(dd)}</td><td class="num">${X[k] ? (+X[k][i]).toFixed(dd) : "–"}</td></tr>`).join("");
+      add(main, `<section class="card"><h2>${s === "gyro" ? "Gyroscopes" : "Accelerometers"}: ramp vs steps</h2><div class="sub">± = 1σ from bias wander (Monte Carlo through the same fit)</div>
+        <div class="table-wrap"><table><thead><tr><th>Term</th><th class="num">Ramp</th><th class="num">Steps</th><th class="num">Truth</th></tr></thead><tbody>
+        ${tbl(`bias @25 °C (${u})`, "b25", "b25_sd", d)}${tbl(`bias slope (${u}/°C)`, "tc1", "tc1_sd", d + 1)}
+        ${tbl(`dT/dt (${u} per °C/min)`, "rate", "rate_sd", d)}${tbl(`hysteresis ± (${u})`, "hyst", "hyst_sd", d)}</tbody></table></div>
+        ${about(`<p>Bias offset, slope, dT/dt and hysteresis all come from the same ${D.meta.n_rows} windows in one least-squares fit. The ±1σ is what bias wander alone would scatter them by.
+        ${s === "gyro" ? "Gyro scale factor and misalignment are not in this table: a static IMU sees only Earth rate (15 °/h), about 10⁻⁵ of the ±300 °/s steps. The ramp coefficient file borrows them from the step calibration." : "Accel X and Z scale factor and the misalignment to them come from the ±1 g positions, like the step test."}</p>`)}</section>`);
+      if (s === "accel" && t.sf) {
+        add(main, `<section class="card"><h2>Accel scale factor</h2><div class="sub">ppm at 25 °C / ppm per °C / ppm per °C²</div><div class="table-wrap"><table>
+          <thead><tr><th>Axis</th><th class="num">Ramp</th><th class="num">Steps</th><th class="num">Truth</th></tr></thead><tbody>
+          ${[0, 2].map((i) => `<tr><td>${AXES[i]}</td>${["ramp", "step", "truth"].map((n) => `<td class="num">${t.sf[n] && t.sf[n][i] ? [2, 1, 0].map((k) => t.sf[n][i][k].toFixed(k === 0 ? 2 : 1)).join(" / ") : "–"}</td>`).join("")}</tr>`).join("")}
+          </tbody></table></div></section>`);
+      }
+    }
+  },
+
+  noise(main) {
+    const row = add(main, '<div class="seg-row"></div>');
+    sensorSeg(row);
+    axisSeg(row);
+    const s = S.tSensor, j = S.tAxis, K = D.compare[s], u = TU[s];
+    const L = D.meta.spec_limits[s === "gyro" ? "gyro_bias_deg_per_hr" : "accel_bias_ug"];
+    const fr = K.ramp.floor ? K.ramp.floor.worst_p95[j] : null, fs = K.step.floor ? K.step.floor.worst_p95[j] : null;
+    const to = D.compare.turn_on ? D.compare.turn_on[s] : null;
+    chartCard(main, `Check run, ${s} ${AXES[j]}: compensated bias`, `${u} · solid: ramp coefficients · dashed: step coefficients · green: spec ±${L}`,
+      { x: K.T[j], xlabel: "die temperature (°C)", xname: "T (°C)", series: [
+        { label: "ramp cal", data: K.ramp.bias[j], color: color(j), width: 1.4, points: true, size: 7 },
+        { label: "step cal", data: K.step.bias[j], color: css("--text2"), width: 1.2, dash: [5, 3], points: true, size: 6 },
+        { label: "spec", data: konst(K.T[j], L), color: css("--pass"), dash: [5, 3], width: 1.2 },
+        { label: "−spec", data: konst(K.T[j], -L), color: css("--pass"), dash: [5, 3], width: 1.2, toggle: "spec" },
+        ...(to ? [{ label: "turn-on offset", data: konst(K.T[j], to[j]), color: css("--ref"), dash: [2, 3], width: 1 }] : [])] },
+      `<p>The same ${(D.meta.check_s / 3600).toFixed(1)} h check run, at temperatures neither calibration visited, compensated twice. The two sets of points differ mostly by a constant: each calibration absorbed a different amount of bias wander into its offset.
+      Noise floor (95 % worst, Monte Carlo with a perfect thermal model): ramp ±${fr ? fr.toFixed(0) : "–"}, steps ±${fs ? fs.toFixed(0) : "–"} ${u}. The ramp's floor is lower because its calibration is shorter, so less random walk builds up inside it.</p>`);
+    const w = (n, i) => Math.max(...K[n].bias[i].map(Math.abs));
+    const ws = (n, i) => Math.max(...K[n].sf[i].filter((v) => v != null).map(Math.abs));
+    add(main, `<section class="card"><h2>Worst compensated residual</h2><div class="sub">${s} · check run · spec ±${L} ${u}${s === "gyro" ? ` and ±${D.meta.spec_limits.gyro_sf_ppm} ppm` : ` and ±${D.meta.spec_limits.accel_sf_ppm} ppm`}</div>
+      <div class="table-wrap"><table><thead><tr><th>Axis</th><th class="num">Bias<br>ramp</th><th class="num">Bias<br>steps</th><th class="num">SF ppm<br>ramp</th><th class="num">SF ppm<br>steps</th></tr></thead><tbody>
+      ${AXES.map((a, i) => (s === "accel" && i === 1) ? `<tr><td>${a}</td><td class="num">${w("ramp", i).toFixed(s === "gyro" ? 1 : 0)}</td><td class="num">${w("step", i).toFixed(s === "gyro" ? 1 : 0)}</td><td class="num">–</td><td class="num">–</td></tr>`
+        : `<tr><td>${a}</td><td class="num">${w("ramp", i).toFixed(s === "gyro" ? 1 : 0)}</td><td class="num">${w("step", i).toFixed(s === "gyro" ? 1 : 0)}</td>
+        <td class="num">${ws("ramp", i).toFixed(0)}</td><td class="num">${ws("step", i).toFixed(0)}</td></tr>`).join("")}</tbody></table></div>
+      ${about(s === "gyro" ? "<p>The gyro scale factor matches exactly because the ramp coefficient file uses the step calibration's gyro scale factor and misalignment: a static ramp cannot measure them. A ramp-only program needs a separate room-temperature rate test, or accepts the scale factor's temperature slope as uncalibrated.</p>" : "<p>Accel scale factor comes from the ±1 g positions in both tests, so both calibrations compensate it to a similar level.</p>")}</section>`);
+  },
+};

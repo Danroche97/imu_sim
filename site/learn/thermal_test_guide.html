@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>The thermal step test: calibration, compensation and the check run · IMU Noise Lab</title>
+<title>The thermal tests: step calibration, ramp calibration and the check run · IMU Noise Lab</title>
 <meta name="theme-color" content="#1d4f91">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
@@ -11,16 +11,17 @@
 <link rel="stylesheet" href="../app.css">
 </head>
 <body class="doc">
-<header class="topbar"><a class="back" href="../index.html#learn">‹ Learn</a><span class="topbar-title">The thermal step test: calibration, compensation and the check run</span></header>
+<header class="topbar"><a class="back" href="../index.html#learn">‹ Learn</a><span class="topbar-title">The thermal tests: step calibration, ramp calibration and the check run</span></header>
 <main class="prose">
-<h1 id="the-thermal-step-test-calibration-compensation-and-the-check-run">The thermal step test: calibration, compensation and the check run</h1>
+<h1 id="the-thermal-tests-step-calibration-ramp-calibration-and-the-check-run">The thermal tests: step calibration, ramp calibration and the check run</h1>
 <p>This guide covers the third test in the project: thermal calibration of the IMU in a temperature chamber on the 2-axis rate table. The test has three parts:</p>
 <ol>
 <li>An <strong>uncompensated calibration run</strong> that steps the temperature down and back up and measures the sensor at each step.</li>
 <li>A <strong>coefficient fit</strong> that turns those measurements into a temperature model of bias, scale factor and misalignment.</li>
 <li>A <strong>check run</strong> at temperatures the calibration never visited, with the model applied, to show what remains.</li>
 </ol>
-<p>As in the <a href="noise_test_guide.html">noise test guide</a> and the <a href="random_vibe_guide.html">random vibration guide</a>, each formula comes with the reason it is what it is. The simulated datasets are <code>data/thermal_cal</code> and <code>data/thermal_check</code>. References are at the end (<a href="#15-references">§15</a>).</p>
+<p>Sections 1–12 cover the step (soak) test in full. <a href="#13-the-thermal-ramp-test">§13</a> adds the other common method, a static <strong>ramp</strong> test over the same range, and scores both calibrations on the same check run.</p>
+<p>As in the <a href="noise_test_guide.html">noise test guide</a> and the <a href="random_vibe_guide.html">random vibration guide</a>, each formula comes with the reason it is what it is. The simulated datasets are <code>data/thermal_cal</code>, <code>data/thermal_check</code> and <code>data/thermal_ramp</code>. References are at the end (<a href="#16-references">§16</a>).</p>
 <hr />
 <h2 id="1-what-the-test-is-for">1. What the test is for</h2>
 <p>A MEMS sensor is a set of tiny silicon springs, masses and capacitors read out by analog electronics. Almost every part of it changes with temperature:</p>
@@ -38,8 +39,8 @@
 <thead>
 <tr>
 <th></th>
-<th><strong>Step (soak) test</strong>: this guide</th>
-<th><strong>Ramp test</strong>: next</th>
+<th><strong>Step (soak) test</strong>: §3–12</th>
+<th><strong>Ramp test</strong>: §13</th>
 </tr>
 </thead>
 <tbody>
@@ -530,7 +531,201 @@ python<span class="w"> </span>-m<span class="w"> </span>analysis.thermal<span cl
 </tbody>
 </table></div>
 <p><strong>The lesson:</strong> compensation removes over 90 % of the thermal error. What is left is dominated by bias random walk over the 39 hours from cal to check, not by the thermal model. A ±10 °/h bias-over-temperature spec is beyond what a sensor with 2 °/h/√h rate random walk can verify with a 25 h calibration. Either the spec, the sensor or the procedure would have to change, for example a shorter ramp test, or in-field bias estimation.</p>
-<h2 id="13-best-practice-checklist">13. Best-practice checklist</h2>
+<h2 id="13-the-thermal-ramp-test">13. The thermal ramp test</h2>
+<p>The step test spends most of its 25 hours waiting. A <strong>ramp test</strong> never waits: the chamber moves continuously, the IMU is measured the whole time, and the fit uses every minute of data. This section runs one over the same range as the step cal and scores it on the same check run.</p>
+<p><img alt="Ramp profile vs step profile" src="figures/thermal_ramp_profile.png" /></p>
+<h3 id="131-the-profile">13.1 The profile</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th></th>
+<th>Ramp test (<code>data/thermal_ramp</code>)</th>
+<th>Step cal</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Chamber</td>
+<td>25 °C hold 15 min → −40 at 1 °C/min → 60 min dwell → +85 at 1 °C/min → 60 min dwell → 25 at 1 °C/min → 30 min</td>
+<td>17 plateaus, 2 °C/min, 65 min soaks</td>
+</tr>
+<tr>
+<td>Die range</td>
+<td>−34 … +91 °C (6 °C self-heating)</td>
+<td>−34 … +91 °C</td>
+</tr>
+<tr>
+<td>Table</td>
+<td>Cycles Z up, Z down, X up, X down, 60 s each, the whole run</td>
+<td>4 positions + 18 rate steps per plateau</td>
+</tr>
+<tr>
+<td>Duration</td>
+<td><strong>6.9 h</strong></td>
+<td>24.7 h</td>
+</tr>
+<tr>
+<td>Data used</td>
+<td>400 windows of 60 s, continuous in temperature</td>
+<td>17 plateaus</td>
+</tr>
+</tbody>
+</table></div>
+<p>Design choices:</p>
+<ul>
+<li><strong>1 °C/min.</strong> Slow enough that the die lags the air by a steady 10 °C (τ × rate, with τ ≈ 600 s) instead of a growing gap. It also excites the dT/dt term. Niu et al. (2013) use similar rates for low-cost IMUs.</li>
+<li><strong>Dwells at the extremes.</strong> They give the die time to reach the endpoints, so the fit covers the full range. They are also what makes dT/dt and hysteresis separable (§13.3).</li>
+<li><strong>Static positions only.</strong> The four positions give accel bias, accel X/Z scale factor and the misalignment terms they excite. For the gyro they give only bias: a static IMU sees Earth rate, 15 °/h, about 10⁻⁵ of the ±300 °/s rate steps. <strong>A static ramp cannot calibrate gyro scale factor or misalignment.</strong> The ramp coefficient file borrows those from the step calibration. A ramp-only program would add a short rate test at room temperature, or a ramp with continuous rotation.</li>
+</ul>
+<h3 id="132-one-global-regression">13.2 One global regression</h3>
+<p>There are no plateaus, so there is no per-plateau solve. Each 60 s static window <span class="katex"><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span></span></span></span> gives one equation per axis <span class="katex"><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.854em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0572em;">j</span></span></span></span>, with <span class="katex"><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">T</span></span></span></span> the die temperature, <span class="katex"><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6833em;"></span><span class="mord">Δ</span><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.6444em;"></span><span class="mord">25</span></span></span></span> °C, <span class="katex"><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.1076em;">f</span></span></span></span> the ideal specific force and <span class="katex"><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">ω</span></span></span></span> Earth rate:</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:2.4514em;vertical-align:-1.6202em;"></span><span class="minner munder"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8312em;"><span style="top:-1.3798em;"><span class="pstrut" style="height:3em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">accel</span></span></span></span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="minner munder"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8312em;"><span class="svg-align" style="top:-2.0659em;"><span class="pstrut" style="height:3em;"></span><span class="katex-stretchy" style="height:0.548em;min-width:1.6em;"><span class="brace-left" style="height:0.548em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="0.548em" viewBox="0 0 400000 548" preserveAspectRatio="xMinYMin slice"><path d="M0 6l6-6h17c12.688 0 19.313.3 20 1 4 4 7.313 8.3 10 13
+ 35.313 51.3 80.813 93.8 136.5 127.5 55.688 33.7 117.188 55.8 184.5 66.5.688
+ 0 2 .3 4 1 18.688 2.7 76 4.3 172 5h399450v120H429l-6-1c-124.688-8-235-61.7
+-331-161C60.687 138.7 32.312 99.3 7 54L0 41V6z"/></svg></span><span class="brace-center" style="height:0.548em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="0.548em" viewBox="0 0 400000 548" preserveAspectRatio="xMidYMin slice"><path d="M199572 214
+c100.7 8.3 195.3 44 280 108 55.3 42 101.7 93 139 153l9 14c2.7-4 5.7-8.7 9-14
+ 53.3-86.7 123.7-153 211-199 66.7-36 137.3-56.3 212-62h199568v120H200432c-178.3
+ 11.7-311.7 78.3-403 201-6 8-9.7 12-11 12-.7.7-6.7 1-18 1s-17.3-.3-18-1c-1.3 0
+-5-4-11-12-44.7-59.3-101.3-106.3-170-141s-145.3-54.3-229-60H0V214z"/></svg></span><span class="brace-right" style="height:0.548em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="0.548em" viewBox="0 0 400000 548" preserveAspectRatio="xMaxYMin slice"><path d="M399994 0l6 6v35l-6 11c-56 104-135.3 181.3-238 232-57.3
+ 28.7-117 45-179 50H-300V214h399897c43.3-7 81-15 113-26 100.7-33 179.7-91 237
+-174 2.7-5 6-9 10-13 .7-1 7.3-1 20-1h17z"/></svg></span></span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord katex-accent"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.5678em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.1944em;"><span class="mord">ˉ</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1944em;"><span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0359em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.0572em;">j</span><span class="mpunct mtight">,</span><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord"><span class="mord katex-accent"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8312em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.1076em;">f</span></span><span style="top:-3.2634em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.0833em;"><span class="mord">ˉ</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1944em;"><span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.0572em;">j</span><span class="mpunct mtight">,</span><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.9341em;"><span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.6202em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:3.0682em;vertical-align:-1.2671em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.8011em;"><span style="top:-1.8829em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">n</span><span class="mrel mtight">=</span><span class="mord mtight">0</span></span></span></span><span style="top:-3.05em;"><span class="pstrut" style="height:3.05em;"></span><span><span class="mop op-symbol large-op">∑</span></span></span><span style="top:-4.3em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">3</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.2671em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal">b</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">n</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord">Δ</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.7144em;"><span style="top:-2.453em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mspace mtight" style="margin-right:0.1952em;"></span><span class="mord mathnormal mtight">n</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.247em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:3.0682em;vertical-align:-1.2671em;"></span><span class="mord"><span class="delimsizing size2">(</span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.8011em;"><span style="top:-1.8829em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">n</span><span class="mrel mtight">=</span><span class="mord mtight">0</span></span></span></span><span style="top:-3.05em;"><span class="pstrut" style="height:3.05em;"></span><span><span class="mop op-symbol large-op">∑</span></span></span><span style="top:-4.3em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">2</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.2671em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal">s</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">n</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord">Δ</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.7144em;"><span style="top:-2.453em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mspace mtight" style="margin-right:0.1952em;"></span><span class="mord mathnormal mtight">n</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.247em;"><span></span></span></span></span></span></span><span class="mord"><span class="delimsizing size2">)</span></span><span class="mord"><span class="mord katex-accent"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8312em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.1076em;">f</span></span><span style="top:-3.2634em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.0833em;"><span class="mord">ˉ</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1944em;"><span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.0572em;">j</span><span class="mpunct mtight">,</span><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:2.4882em;vertical-align:-1.4382em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.05em;"><span style="top:-1.8479em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">m</span><span class="mrel mtight"><span class="mrel mtight"><span class="mord katex-vbox mtight"><span class="katex-thinbox mtight"><span class="rlap mtight"><span class="katex-strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="katex-inner"><span class="mord mtight"><span class="mrel mtight"></span></span></span><span class="katex-fix"></span></span></span></span></span><span class="mspace nobreak mtight"></span><span class="mrel mtight">=</span></span><span class="mord mathnormal mtight" style="margin-right:0.0572em;">j</span></span></span></span><span style="top:-3.05em;"><span class="pstrut" style="height:3.05em;"></span><span><span class="mop op-symbol large-op">∑</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.4382em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">M</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.109em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.0572em;">j</span><span class="mord mathnormal mtight">m</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord katex-accent"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8312em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.1076em;">f</span></span><span style="top:-3.2634em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.0833em;"><span class="mord">ˉ</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1944em;"><span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">m</span><span class="mpunct mtight">,</span><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1.0702em;vertical-align:-0.15em;"></span><span class="mord mathnormal">c</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord katex-accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9202em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">T</span></span><span style="top:-3.2523em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.0556em;"><span class="mord">˙</span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord mathnormal">h</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal">d</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0379em;">δ</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1.0019em;vertical-align:-0.25em;"></span><span class="mord katex-accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7519em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal">t</span></span><span style="top:-3.1841em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.1667em;"><span class="mord">ˉ</span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.7167em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal">ε</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.0572em;">j</span><span class="mpunct mtight">,</span><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span></span></div>
+<p>For the gyro, the same equation without the scale factor and misalignment terms:</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord katex-accent"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.5678em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.1944em;"><span class="mord">ˉ</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.1944em;"><span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0359em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.0572em;">j</span><span class="mpunct mtight">,</span><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.8539em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord katex-accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.5678em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">ω</span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.25em;"><span class="mord">ˉ</span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0359em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.0572em;">j</span><span class="mpunct mtight">,</span><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:3.0682em;vertical-align:-1.2671em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.8011em;"><span style="top:-1.8829em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">n</span><span class="mrel mtight">=</span><span class="mord mtight">0</span></span></span></span><span style="top:-3.05em;"><span class="pstrut" style="height:3.05em;"></span><span><span class="mop op-symbol large-op">∑</span></span></span><span style="top:-4.3em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">3</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.2671em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal">b</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">n</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord">Δ</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.7144em;"><span style="top:-2.453em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mspace mtight" style="margin-right:0.1952em;"></span><span class="mord mathnormal mtight">n</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.247em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1.0702em;vertical-align:-0.15em;"></span><span class="mord mathnormal">c</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord katex-accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9202em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">T</span></span><span style="top:-3.2523em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.0556em;"><span class="mord">˙</span></span></span></span></span></span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord mathnormal">h</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal">d</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0379em;">δ</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:1.0019em;vertical-align:-0.25em;"></span><span class="mord katex-accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7519em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal">t</span></span><span style="top:-3.1841em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.1667em;"><span class="mord">ˉ</span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="katex-base"><span class="katex-strut" style="height:0.7167em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal">ε</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.0572em;">j</span><span class="mpunct mtight">,</span><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span></span></div>
+<ul>
+<li><span class="katex"><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">d</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="katex-sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> is the direction of the last ramp: −1 while cooling (and in the dwell after it), +1 while heating, 0 before the first ramp. With the backlash hysteresis model of §4, the hysteresis offset is <span class="katex"><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">d</span></span></span></span> once the die has moved more than the loop width since the last reversal.</li>
+<li><strong>Windows within 10 °C of a reversal are left out</strong> (49 of 400): the hysteresis is still switching there, and <span class="katex"><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">d</span></span></span></span> would be wrong. The loop width in the model is 6 °C.</li>
+<li><span class="katex"><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0379em;">δ</span></span></span></span> absorbs linear drift over the run, as in §7.2.</li>
+<li><span class="katex"><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.9202em;"></span><span class="mord katex-accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9202em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">T</span></span><span style="top:-3.2523em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.0556em;"><span class="mord">˙</span></span></span></span></span></span></span></span></span></span> is the same causal 60 s difference the firmware uses (§8).</li>
+</ul>
+<p>All terms come from one least-squares solve per axis, so the coefficient file has exactly the format of the step test's and <code>compensate()</code> (§9) applies it unchanged.</p>
+<h3 id="133-dtdt-and-hysteresis-are-nearly-collinear">13.3 dT/dt and hysteresis are nearly collinear</h3>
+<p>On a ramp, <span class="katex"><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.9202em;"></span><span class="mord katex-accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9202em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">T</span></span><span style="top:-3.2523em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.0556em;"><span class="mord">˙</span></span></span></span></span></span></span></span></span></span> and <span class="katex"><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal">d</span></span></span></span> both flip sign with the direction. The correlation of the two regressors here is 0.85. With one ramp rate and no dwells it would be close to 1, and the fit could trade one term for the other freely.</p>
+<p>The dwells break the tie. There, <span class="katex"><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.9202em;"></span><span class="mord katex-accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.9202em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">T</span></span><span style="top:-3.2523em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.0556em;"><span class="mord">˙</span></span></span></span></span></span></span></span></span></span> decays to zero while <span class="katex"><span class="katex-html" aria-hidden="true"><span class="katex-base"><span class="katex-strut" style="height:0.6944em;"></span><span class="mord mathnormal">d</span></span></span></span> holds its sign, so the data see hysteresis without a gradient. Two ramp rates would do the same job. The right-hand panel of the figure above shows the excitation: the fit needs points both on the ±1 °C/min lines and near zero at both ends.</p>
+<h3 id="134-the-die-lags-the-chamber-and-that-is-fine">13.4 The die lags the chamber, and that is fine</h3>
+<p>At 1 °C/min the die runs 10 °C behind the air (self-heating removed). If the fit used the chamber temperature, every point would sit 10 °C away from where it belongs, in opposite directions on the up and down ramps. The model would then show a fake hysteresis loop 20 °C wide. Using each die's own sensor removes that. What is left is the gradient inside the package, which the dT/dt term models.</p>
+<h3 id="135-results">13.5 Results</h3>
+<p>Calibration terms, gyro (± = 1σ from bias wander, Monte Carlo through the same fit; truth from the answer key):</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th></th>
+<th>Ramp (6.9 h)</th>
+<th>Steps (24.7 h)</th>
+<th>Truth</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Bias at 25 °C, °/h</td>
+<td>12.8 ± 3.3, −12.2 ± 3.9, 3.7 ± 3.2</td>
+<td>16.2, −6.8, 3.1</td>
+<td>12.3, −8.7, 5.1</td>
+</tr>
+<tr>
+<td>Bias slope, °/h/°C</td>
+<td>1.24, −0.96, 2.01 (± 0.05)</td>
+<td>1.08, −1.00, 1.94</td>
+<td>1.2, −0.9, 2.0</td>
+</tr>
+<tr>
+<td>dT/dt, °/h per °C/min</td>
+<td>1.2 ± 1.6, 4.7 ± 1.9, 4.7 ± 2.0</td>
+<td>1.8, 3.5, 5.3</td>
+<td>2.0, 2.5, 4.0</td>
+</tr>
+<tr>
+<td>Hysteresis ±, °/h</td>
+<td>2.8 ± 1.6, 1.6 ± 1.9, 1.3 ± 1.9</td>
+<td>2.6, 0.1, 4.3</td>
+<td>1.5, 1.2, 2.4</td>
+</tr>
+<tr>
+<td>Bias-curve shape error vs truth, °/h</td>
+<td>1.9, 3.6, 2.0</td>
+<td>4.7, 2.7, 4.0</td>
+<td></td>
+</tr>
+</tbody>
+</table></div>
+<p>The ramp's bias curve is at least as good as the step cal's. It has 400 points spread over the range instead of 17, and the run is short, so less random walk builds up inside it. Its dT/dt and hysteresis are as uncertain as the step cal's: they are small effects against the same bias wander. The accel results follow the same pattern. Accel X and Z scale factor at 25 °C come out at 297.7 and 397.6 ppm from the ramp and 305.8 and 394.9 ppm from the steps, against a truth of 300 and 400 ppm.</p>
+<p>The check run (the same data, compensated twice):</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Compensated, worst over the check run</th>
+<th>Ramp coefficients</th>
+<th>Step coefficients</th>
+<th>Spec</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Gyro bias</td>
+<td>16.2 °/h (X 9.4, Y 16.2, Z 10.7)</td>
+<td>13.5 °/h (X 13.5, Y 9.9, Z 12.3)</td>
+<td>±10 °/h, WARN for both</td>
+</tr>
+<tr>
+<td>Gyro scale factor</td>
+<td>4 ppm (borrowed from the step cal)</td>
+<td>4 ppm</td>
+<td>±300 ppm</td>
+</tr>
+<tr>
+<td>Accel bias</td>
+<td>298 µg</td>
+<td>218 µg</td>
+<td>±300 µg</td>
+</tr>
+<tr>
+<td>Accel scale factor</td>
+<td>64 ppm</td>
+<td>63 ppm</td>
+<td>±300 ppm</td>
+</tr>
+<tr>
+<td>Noise floor, gyro bias (95 % worst)</td>
+<td>23 °/h</td>
+<td>28 °/h</td>
+<td></td>
+</tr>
+</tbody>
+</table></div>
+<p><img alt="Check run with ramp vs step coefficients" src="figures/thermal_report_ramp_compare.png" /></p>
+<p>The two sets of check-run points differ mostly by a <strong>constant</strong>. Each calibration absorbed a different random amount of bias wander into its 25 °C offset, and that offset carries straight into the check run. Neither test can do better than its own random walk. The ramp's noise floor is lower because it is shorter.</p>
+<h3 id="136-which-test-to-use">13.6 Which test to use</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Use the step test when…</th>
+<th>Use the ramp test when…</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>You need gyro scale factor and misalignment vs temperature</td>
+<td>Bias vs temperature is the dominant error, as it is in most MEMS IMUs</td>
+</tr>
+<tr>
+<td>You are qualifying a design and need an auditable reference model</td>
+<td>You are calibrating units in production, where chamber hours cost money</td>
+</tr>
+<tr>
+<td>Your sensor's hysteresis or settling needs to be seen plateau by plateau</td>
+<td>You want dense temperature coverage to catch a kink a cubic would miss</td>
+</tr>
+</tbody>
+</table></div>
+<p>A common program, and the one this repository now demonstrates: the step test once per design, as the reference model with gyro scale factor and misalignment. Then the ramp test per unit, for bias, checked against the reference.</p>
+<h3 id="137-running-it">13.7 Running it</h3>
+<div class="highlight"><pre><span></span><code>python<span class="w"> </span>-m<span class="w"> </span>imusim.thermal_test<span class="w"> </span>scenarios/thermal_steps.json<span class="w"> </span>--run<span class="w"> </span>ramp<span class="w"> </span>-o<span class="w"> </span>data/thermal_ramp<span class="w">      </span><span class="c1"># ~2 min, 1.2 GB</span>
+python<span class="w"> </span>-m<span class="w"> </span>analysis.thermal_ramp<span class="w"> </span>data/thermal_ramp<span class="w"> </span>--step-coeffs<span class="w"> </span>data/thermal_cal/coefficients.json<span class="w"> </span><span class="se">\</span>
+<span class="w">                                </span>--check<span class="w"> </span>data/thermal_check
+</code></pre></div>
+<p>Outputs in <code>data/thermal_ramp</code>: <code>coefficients.json</code>, <code>report.txt</code>, <code>report.json</code>, and <code>thermal_ramp_overview.png</code>, <code>thermal_ramp_gyro.png</code>, <code>thermal_ramp_accel.png</code>, <code>thermal_ramp_compare.png</code> and <code>thermal_ramp_checks.png</code>.</p>
+<p><img alt="Ramp calibration, gyro" src="figures/thermal_report_ramp_gyro.png" /></p>
+<p>In the gyro report, the top row shows the bias at every 60 s window with dT/dt, hysteresis and drift removed: blue while cooling, red while heating, gray crosses left out near reversals. The ramp fit is the colored line, the step cal is dash-dot and the truth is dashed. The bottom row shows the residual against time, with the ramps shaded. The gray crosses right after each reversal sit off zero, which is exactly why they are left out.</p>
+<h2 id="14-best-practice-checklist">14. Best-practice checklist</h2>
 <ol>
 <li>Model against <strong>die</strong> temperature, not chamber air.</li>
 <li>Cover the full operating range plus margin. Never extrapolate a cubic.</li>
@@ -543,8 +738,9 @@ python<span class="w"> </span>-m<span class="w"> </span>analysis.thermal<span cl
 <li>Fit the dT/dt term with the same causal estimator the firmware will use.</li>
 <li>Check at <strong>new temperatures after a new power-on</strong>, and compare the residual with a noise floor before declaring FAIL.</li>
 <li>Record the coefficient file's valid range and source run with the coefficients.</li>
+<li>On a ramp, fit against die temperature, include dwells (or two rates) so dT/dt and hysteresis separate, and leave out the data just after each reversal.</li>
 </ol>
-<h2 id="14-how-this-maps-onto-the-repository">14. How this maps onto the repository</h2>
+<h2 id="15-how-this-maps-onto-the-repository">15. How this maps onto the repository</h2>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -555,7 +751,7 @@ python<span class="w"> </span>-m<span class="w"> </span>analysis.thermal<span cl
 <tbody>
 <tr>
 <td><code>scenarios/thermal_steps.json</code></td>
-<td>Profiles (cal and check), chamber, IMU thermal model, measurement sequence, spec limits</td>
+<td>Profiles (cal, check and ramp), chamber, IMU thermal model, measurement sequence, spec limits</td>
 </tr>
 <tr>
 <td><code>imusim/thermal_test.py</code></td>
@@ -570,15 +766,20 @@ python<span class="w"> </span>-m<span class="w"> </span>analysis.thermal<span cl
 <td>The PNG report</td>
 </tr>
 <tr>
+<td><code>analysis/thermal_ramp.py</code>, <code>analysis/thermal_ramp_plots.py</code></td>
+<td>Ramp test: window rows, global regression, wander Monte Carlo, comparison with the step cal and on the check run</td>
+</tr>
+<tr>
 <td><code>tests/test_thermal.py</code></td>
-<td>Hysteresis operator, schedule, plateau solve, compensation round trip</td>
+<td>Hysteresis operator, step and ramp schedules, plateau solve, ramp regression, compensation round trip</td>
 </tr>
 </tbody>
 </table></div>
 <div class="highlight"><pre><span></span><code>python<span class="w"> </span>-m<span class="w"> </span>imusim.thermal_test<span class="w"> </span>scenarios/thermal_steps.json<span class="w"> </span>--run<span class="w"> </span>cal<span class="w">   </span>-o<span class="w"> </span>data/thermal_cal<span class="w">     </span><span class="c1"># ~5 min, 2.6 GB</span>
 python<span class="w"> </span>-m<span class="w"> </span>imusim.thermal_test<span class="w"> </span>scenarios/thermal_steps.json<span class="w"> </span>--run<span class="w"> </span>check<span class="w"> </span>-o<span class="w"> </span>data/thermal_check<span class="w">   </span><span class="c1"># ~3 min, 1.7 GB</span>
+python<span class="w"> </span>-m<span class="w"> </span>imusim.thermal_test<span class="w"> </span>scenarios/thermal_steps.json<span class="w"> </span>--run<span class="w"> </span>ramp<span class="w">  </span>-o<span class="w"> </span>data/thermal_ramp<span class="w">    </span><span class="c1"># ~2 min, 1.2 GB</span>
 </code></pre></div>
-<h2 id="15-references">15. References</h2>
+<h2 id="16-references">16. References</h2>
 <p><strong>IEEE standards</strong> (paywalled; IEEE Xplore):</p>
 <ul>
 <li><strong>IEEE Std 1293-2018</strong>, <em>Specification Format Guide and Test Procedure for Linear Single-Axis, Nongyroscopic Accelerometers</em>. Model equation with temperature-sensitivity terms, multi-position static tests and thermal test procedures: <a href="https://standards.ieee.org/ieee/1293/5590/">https://standards.ieee.org/ieee/1293/5590/</a></li>

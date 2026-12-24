@@ -17,6 +17,19 @@
       "start_c": 25,
       "plateaus_c": [25, 5, -25, -35, -10, 20, 50, 80, 25],
       "turn_on": true
+    },
+    "ramp": {
+      "test": "ramp",
+      "seed": 20261224,
+      "start_c": 25,
+      "hold_s": 900,
+      "legs": [
+        {"to_c": -40, "rate_c_per_min": 1.0, "dwell_s": 3600},
+        {"to_c": 85, "rate_c_per_min": 1.0, "dwell_s": 3600},
+        {"to_c": 25, "rate_c_per_min": 1.0, "dwell_s": 1800}
+      ],
+      "turn_on": false,
+      "note": "Static-only ramp calibration over the same range as the step cal: 1 C/min ramps with dwells at the extremes while the table cycles Z up / Z down / X up / X down (60 s each) the whole time."
     }
   },
 

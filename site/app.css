@@ -138,6 +138,7 @@ main#app.swap { animation: none; }
   .badge .short { display: inline; }
 }
 .seg.dsw button { padding: 4px 10px; font-size: 13px; }
+@media (max-width: 430px) { .seg.dsw button { padding: 4px 7px; font-size: 12.5px; } .appbar h1 { font-size: 20px !important; } }
 
 /* segmented control */
 .seg {

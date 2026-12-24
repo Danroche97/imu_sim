@@ -1,8 +1,10 @@
-"""Thermal step test: chamber plateaus from -40 to +85 C with static positions and rate steps on a
-2-axis rate table at every plateau.
+"""Thermal tests on a 2-axis rate table in a chamber, -40 to +85 C.
+Step test ('cal', 'check'): plateaus with static positions and rate steps at every plateau.
+Ramp test ('ramp'): continuous chamber ramps and dwells while the table cycles through static positions.
 
     python -m imusim.thermal_test scenarios/thermal_steps.json --run cal   -o data/thermal_cal
     python -m imusim.thermal_test scenarios/thermal_steps.json --run check -o data/thermal_check
+    python -m imusim.thermal_test scenarios/thermal_steps.json --run ramp  -o data/thermal_ramp
 
 Signal chain
     chamber setpoint (ramps + plateaus) -> chamber air (first-order lag + ripple)
@@ -34,11 +36,54 @@ UG = G0 * 1e-6
 
 
 # ================================================================ test schedule
+def build_ramp_schedule(scn, run):
+    """Ramp test: continuous chamber ramps between holds while the table cycles through the static
+    positions without stopping (no rate steps). Returns (knots, segs, legs, T_end); each leg is one
+    ramp plus the dwell after it, with its direction."""
+    ms, r = scn["measure"], scn["runs"][run]
+    pos = [(p["name"], p["inner_deg"]) for p in ms["positions"]]
+    T = float(r["start_c"])
+    knots, legs, t = [(0.0, T)], [], float(r["hold_s"])
+    legs.append({"index": 0, "direction": "hold", "from_c": T, "to_c": T, "t0_s": 0.0, "t_ramp1_s": 0.0, "t1_s": t})
+    for k, L in enumerate(r["legs"], 1):
+        to = float(L["to_c"])
+        ramp = abs(to - T) / L["rate_c_per_min"] * 60
+        knots += [(t, T), (t + ramp, to)]
+        legs.append({"index": k, "direction": "down" if to < T else "up", "from_c": T, "to_c": to, "rate_c_per_min": L["rate_c_per_min"],
+                     "t0_s": t, "t_ramp1_s": t + ramp, "t1_s": t + ramp + L["dwell_s"]})
+        t += ramp + L["dwell_s"]
+        T = to
+    T_end = t
+    knots.append((T_end, T))
+    segs, t, inner, i = [], 0.0, 0.0, 0
+    leg_at = lambda tt: next(L["index"] for L in legs if tt < L["t1_s"] or L is legs[-1])
+    while t < T_end:
+        name, target = pos[i % len(pos)]
+        d = (target - inner + 180) % 360 - 180
+        d = 180.0 if d == -180 else d
+        if abs(d) > 1e-9:
+            dur = abs(d) / ms["move_rate_dps"]
+            segs.append(dict(t0=t, t1=t + dur, kind="move", outer0=0.0, inner0=inner, outer_rate=0.0,
+                             inner_rate=np.sign(d) * ms["move_rate_dps"], plateau=leg_at(t)))
+            t += dur
+            inner = (inner + d) % 360
+        dur = min(ms["static_s"], T_end - t)
+        if dur <= 0:
+            break
+        segs.append(dict(t0=t, t1=t + dur, kind="static", outer0=0.0, inner0=inner, outer_rate=0.0, inner_rate=0.0,
+                         position=name, plateau=leg_at(t)))
+        t += dur
+        i += 1
+    return knots, segs, legs, T_end
+
+
 def build_schedule(scn, run):
     """Chamber setpoint knots [(t, T)] and the table/test log: a list of segments
     {t0, t1, kind: soak|static|rate|move, outer0, inner0, outer_rate, inner_rate (deg, deg/s), ...}."""
     ch, ms = scn["chamber"], scn["measure"]
     r = scn["runs"][run]
+    if r.get("test") == "ramp":
+        return build_ramp_schedule(scn, run)
     pos = {p["name"]: p["inner_deg"] for p in ms["positions"]}
     knots = [(0.0, float(r["start_c"]))]
     segs, plateaus = [], []
@@ -278,7 +323,9 @@ def generate(scn, run, out, chunk_s=600.0, verbose=True):
                   "C_LP": "Rz(zero_heading + outer) @ Rx(inner)"},
         "mounting": {"nominal_C_PB": mnt["nominal_C_PB"], "note": mnt["note"]},
         "chamber": scn["chamber"], "measure": scn["measure"], "spec_limits": scn["spec_limits"],
-        "plateaus": plateaus, "segments": segs, "chamber_setpoint_knots": knots,
+        "test": rc.get("test", "step"),
+        **({"legs": plateaus, "plateaus": []} if rc.get("test") == "ramp" else {"plateaus": plateaus}),
+        "segments": segs, "chamber_setpoint_knots": knots,
         "gyro": {"technology": gy["technology"], "elements": gy["elements"], "range_dps": gy["range_dps"]},
         "rates_hz": scn["rates_hz"],
     }
@@ -287,14 +334,14 @@ def generate(scn, run, out, chunk_s=600.0, verbose=True):
            "turn_on_gyro_deg_per_hr": (on_g / DPH).tolist(), "turn_on_accel_ug": (on_a / UG).tolist()}
     (out / "answer_key.json").write_text(json.dumps(key, indent=1))
     if verbose:
-        print(f"  {run}: {T_end / 3600:.1f} h, {len(plateaus)} plateaus, {len(segs)} segments, done in {time.time() - t0w:.0f} s -> {out}")
+        print(f"  {run}: {T_end / 3600:.1f} h, {len(plateaus)} {'legs' if rc.get('test') == 'ramp' else 'plateaus'}, {len(segs)} segments, done in {time.time() - t0w:.0f} s -> {out}")
     return meta
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("scenario", type=Path)
-    ap.add_argument("--run", required=True, choices=["cal", "check"])
+    ap.add_argument("--run", required=True, help="a run name in the scenario's 'runs' (cal, check, ramp)")
     ap.add_argument("-o", "--out", type=Path, required=True)
     a = ap.parse_args()
     generate(json.loads(a.scenario.read_text()), a.run, a.out)
