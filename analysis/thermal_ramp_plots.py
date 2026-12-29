@@ -35,7 +35,7 @@ def overview_fig(res):
         ax.plot(T["t_h"], np.asarray(T["gyro"])[:, j], color=COLORS[j], lw=1, label=f"gyro {AX[j]} die")
     _leg_spans(ax, m)
     ax.set_ylabel("°C")
-    _t(ax, "Temperatures: 1 °C/min ramps, dwells at −40 and +85 °C (shading: blue cooling, red heating). The table keeps cycling 4 static positions throughout")
+    _t(ax, "Temperatures: 1 °C/min ramps, dwells at −40 and +85 °C (shading: blue cooling, red heating). The table keeps cycling the 6 tumble positions throughout")
     _leg(ax, loc="upper right")
     style(ax, minor=False)
     ax = axs[1]

@@ -56,18 +56,25 @@
     "rate_s": 36,
     "rates_dps": [20, 100, 300],
     "positions": [
-      {"name": "Z up",   "inner_deg": 0},
-      {"name": "Z down", "inner_deg": 180},
-      {"name": "X up",   "inner_deg": 90},
-      {"name": "X down", "inner_deg": 270}
+      {"name": "Z up",   "outer_deg": 0,   "inner_deg": 0},
+      {"name": "X up",   "outer_deg": 270, "inner_deg": 0},
+      {"name": "Y up",   "outer_deg": 270, "inner_deg": 90},
+      {"name": "Y down", "outer_deg": 90,  "inner_deg": 90},
+      {"name": "X down", "outer_deg": 90,  "inner_deg": 0},
+      {"name": "Z down", "outer_deg": 180, "inner_deg": 0}
     ],
-    "outer_rate_at": ["Z up", "X up"],
-    "inner_rate_at": "Z up",
+    "maytag": [
+      {"gyro": "Z", "axis": "inner", "outer_deg": 0, "inner_deg": 0},
+      {"gyro": "Y", "axis": "outer", "outer_deg": 0, "inner_deg": 0},
+      {"gyro": "X", "axis": "outer", "outer_deg": 0, "inner_deg": 90}
+    ],
+    "tumble_note": "Tumble: 6 static positions, each IMU case axis up and down. The outer axis is horizontal, so tipping it brings the platen normal (and IMU Z) horizontal; together the two axes put every case axis on +/-g in one mounting. Ordered to keep moves short.",
+    "maytag_note": "Maytag: CW then CCW at each rate about one table axis, with one gyro axis on it: inner axis at outer 0 is IMU Z; outer axis at inner 0 is IMU Y; outer axis at inner 90 is IMU X. During outer-axis rotation gravity sweeps through the other two accels.",
     "note": "Rate segments last a whole number of turns at every rate (36 s), so gravity and Earth rate average out on the rotating axes."
   },
 
   "table": {
-    "zero_heading_deg": 37.25,
+    "zero_heading_deg": 37.25, "geometry": "outer_horizontal",
     "encoder_noise_arcsec": 0.05,
     "rate_noise_dps": 1e-5
   },
@@ -76,7 +83,7 @@
     "nominal_C_PB": [[0, 1, 0], [1, 0, 0], [0, 0, -1]],
     "fixture_misalignment_mrad": [0.3, -0.5, 0.8],
     "lever_arm_P_m": [0.0, 0.0, 0.0],
-    "note": "IMU Y lies along the inner (horizontal) table axis, so accel Y never sees gravity in this mounting; its scale factor needs a second (re-indexed) mounting."
+    "note": "One mounting, no re-index: IMU Z along the platen normal (inner axis), IMU Y along the outer axis at inner 0, IMU X along it at inner 90. With the outer axis horizontal every case axis reaches +/-g."
   },
 
   "gyro": {

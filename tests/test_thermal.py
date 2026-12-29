@@ -1,4 +1,4 @@
-"""Thermal step test: error model, schedule, per-plateau estimation and the compensation round trip."""
+"""Thermal tests: error model, step and ramp schedules, per-plateau estimation, ramp regression and the compensation round trip."""
 import json
 from pathlib import Path
 
@@ -59,6 +59,7 @@ def test_plateau_solve_recovers_bias_and_matrix():
     rows = []
     for kind, w, f in [("static", [0, 0, 1e-5], [0, 0, -9.8]), ("static", [0, 0, -1e-5], [0, 0, 9.8]),
                        ("static", [1e-5, 0, 0], [9.8, 0, 0]), ("static", [-1e-5, 0, 0], [-9.8, 0, 0]),
+                       ("static", [0, 1e-5, 0], [0, 9.8, 0]), ("static", [0, -1e-5, 0], [0, -9.8, 0]),
                        ("rate", [0, 0, 1.0], [0, 0, -9.8]), ("rate", [0, 0, -1.0], [0, 0, -9.8]),
                        ("rate", [1.0, 0, 0], [9.8, 0, 0]), ("rate", [0, 1.0, 0], [0, 0, -9.8]), ("rate", [0, -1.0, 0], [0, 0, -9.8])]:
         w, f = np.array(w, float), np.array(f, float)
@@ -67,8 +68,10 @@ def test_plateau_solve_recovers_bias_and_matrix():
     est = solve_plateau(rows)
     assert np.allclose(est["gyro"]["b"], b_g, atol=1e-12) and np.allclose(est["gyro"]["K"], K_g, atol=1e-9)
     assert np.allclose(est["accel"]["b"], b_a, atol=1e-10)
-    assert np.allclose(est["accel"]["K"][:, [0, 2]], K_a[:, [0, 2]], atol=1e-10)
-    assert np.all(np.isnan(est["accel"]["K"][:, 1]))       # accel Y column unobservable on this mounting
+    assert np.allclose(est["accel"]["K"], K_a, atol=1e-10)        # full tumble: every accel column
+    no_y = solve_plateau([r for r in rows if not (r["kind"] == "static" and abs(r["ideal_accel"][1]) > 1)])
+    assert np.all(np.isnan(no_y["accel"]["K"][:, 1]))                # without the Y positions: Y column unobservable
+    assert np.allclose(no_y["accel"]["K"][:, [0, 2]], K_a[:, [0, 2]], atol=1e-10)
 
 
 def test_ramp_schedule_is_static_and_spans_the_cal_range():
@@ -77,7 +80,8 @@ def test_ramp_schedule_is_static_and_spans_the_cal_range():
     sp = [p["setpoint_c"] for p in plateaus]
     to = [L["to_c"] for L in legs]
     assert min(to) == min(sp) and max(to) == max(sp)                   # same thermal range as the step cal
-    assert all(s["outer_rate"] == 0 for s in segs)                      # no rate steps
+    assert all(s["outer_rate"] == 0 and s["inner_rate"] == 0 for s in segs if s["kind"] == "static")
+    assert {s["position"] for s in segs if s["kind"] == "static"} == {p["name"] for p in SCN["measure"]["positions"]}
     assert {s["kind"] for s in segs} <= {"static", "move"}
     t = [s["t0"] for s in segs]
     assert np.all(np.diff(t) > 0) and segs[-1]["t1"] <= T_end + 1e-9
@@ -98,3 +102,25 @@ def test_ramp_regression_recovers_known_terms():
     y = X @ np.array([true[k] for k in names])
     cf, *_ = np.linalg.lstsq(X, y, rcond=None)
     assert np.allclose(cf, [true[k] for k in names], atol=1e-8)
+
+
+def test_step_plateau_tumbles_every_accel_and_maytags_every_gyro():
+    """Each plateau: every accel case axis at +g and -g, and +/- rates about every gyro axis."""
+    from imusim import frames
+    from imusim.thermal_test import table_state
+    knots, segs, plateaus, T_end = build_schedule(SCN, "cal")
+    tab, C = frames.table_from(SCN["table"]), np.array(SCN["mounting"]["nominal_C_PB"], float)
+    k = plateaus[1]["index"]
+    st = [s for s in segs if s["plateau"] == k and s["kind"] == "static"]
+    t = np.array([(s["t0"] + s["t1"]) / 2 for s in st])
+    o, i, ro, ri = table_state(segs, t)
+    _, f = frames.ideal_imu(tab, C, 40.0, 9.8, np.radians(o), np.radians(i), np.radians(ro), np.radians(ri))
+    assert np.allclose(np.sort(f.max(0)), 9.8) and np.allclose(np.sort(f.min(0)), -9.8)
+    for ax in range(3):
+        rs = [s for s in segs if s["plateau"] == k and s["kind"] == "rate" and s["maytag"] == "XYZ"[ax]]
+        tt = np.concatenate([np.linspace(s["t0"], s["t1"], 721)[:-1] for s in rs])
+        o, i, ro, ri = table_state(segs, tt)
+        w, _ = frames.ideal_imu(tab, C, 40.0, 9.8, np.radians(o), np.radians(i), np.radians(ro), np.radians(ri))
+        dom = np.abs(w).argmax(1)
+        assert np.all(dom == ax) and np.isclose(np.degrees(np.abs(w[:, ax])).max(), max(SCN["measure"]["rates_dps"]), rtol=1e-3)
+        assert {np.sign(s["rate_dps"]) for s in rs} == {1.0, -1.0}

@@ -68,12 +68,13 @@ All binary data is little-endian with no padding and no header. All streams shar
 
 ## Frames (needed to compare table truth with the IMU)
 - **L**: local NED frame at the site.
-- **O**: outer gimbal. The outer axis is vertical. At outer angle 0, O-x points at `zero_heading_deg` (measured clockwise from North).
-- **P**: platen. The inner axis is horizontal, along O-x.
+- **O**: outer gimbal. The outer axis is **horizontal**, along O-x, which points at `zero_heading_deg` (measured clockwise from North).
+- **P**: platen. The inner axis is the platen normal (P-z = O-z). It is vertical at outer angle 0 and tips with the outer gimbal, so every IMU case axis can be brought onto gravity in one mounting.
 - **B**: IMU case frame.
 
 Each matrix C_XY converts a vector from frame Y into frame X:
-- `C_LP = Rz(zero_heading + outer) · Rx(inner)`
+- `C_LP = Rz(zero_heading) · Rx(outer) · Rz(inner)`
+- At outer = inner = 0 this equals the older vertical-outer geometry (`Rz(zero_heading + outer) · Rx(inner)`, still available as `TwoAxisTable(..., outer_axis="vertical")` or `"geometry": "outer_vertical"`). The noise tests park there, so their data are the same on either table.
 - `C_PB` = nominal mounting (in `test_meta.json`) × a small unknown fixture misalignment
 
 Expected IMU output:
@@ -129,38 +130,38 @@ Random vibration on a shaker: NAVMAT P-9492 (20–2000 Hz, 6.06 grms). Each axis
 - **The pre/post shift can't be resolved at this limit.** The sensor's own drift between the quiet records is ~50 µg (1σ), so the planted +80 µg shift on accel Z is indistinguishable from noise and the check reports WARN.
 
 ## Scenario 4: `thermal_steps` (results)
-Thermal step test in a chamber on the 2-axis table. The **cal run** (24.7 h, uncompensated) steps 25 → 10 → −5 → −20 → −40 → −20 → −5 → 10 → 25 → 40 → 55 → 70 → 85 → 70 → 55 → 40 → 25 °C at 2 °C/min with 65 min soaks (every die within 0.1 °C of final), so every interior setpoint is measured both cooling and heating. At each plateau it runs 4 static positions and ±20/100/300 °/s rate steps on both axes. The **check run** (13.9 h, new power-on) visits 25 → 5 → −25 → −35 → −10 → 20 → 50 → 80 → 25 °C with the fitted compensation applied. See `docs/thermal_test_guide.md`.
+Thermal step test in a chamber on the 2-axis table (outer axis horizontal). The **cal run** (25.3 h, uncompensated) steps 25 → 10 → −5 → −20 → −40 → −20 → −5 → 10 → 25 → 40 → 55 → 70 → 85 → 70 → 55 → 40 → 25 °C at 2 °C/min with 65 min soaks (every die within 0.1 °C of final), so every interior setpoint is measured both cooling and heating. At each plateau it **tumbles** (6 static positions: each case axis up and down) and **maytags** (CW/CCW at ±20/100/300 °/s about each gyro axis in turn), all in one mounting. The **check run** (14.2 h, new power-on) visits 25 → 5 → −25 → −35 → −10 → 20 → 50 → 80 → 25 °C with the fitted compensation applied. See `docs/thermal_test_guide.md`.
 
 | | Uncompensated | Compensated | Spec | Noise floor (95 % worst) |
 |---|---|---|---|---|
-| Gyro bias | ±170 °/h | 13.5 °/h worst | ±10 °/h | 28 °/h (WARN) |
-| Gyro scale factor | 11 600 ppm span | 4 ppm | ±300 ppm | |
+| Gyro bias | ±170 °/h | 15.9 °/h worst | ±10 °/h | 30 °/h (WARN) |
+| Gyro scale factor | 11 600 ppm span | 6 ppm | ±300 ppm | |
 | Gyro misalignment | | 8 µrad | ±200 µrad | |
-| Accel bias | ±3 390 µg | 218 µg worst | ±300 µg | 520 µg |
-| Accel scale factor (X, Z) | 2 900 ppm span | 63 ppm | ±300 ppm | |
+| Accel bias | ±3 340 µg | 222 µg worst | ±300 µg | 480 µg |
+| Accel scale factor (X, Y, Z) | 2 900 ppm span | 51 ppm | ±300 ppm | |
 
 - **Scale factor and misalignment are recovered almost exactly** (gyro SF coefficients within 0.3 %). Rate steps give a huge signal.
 - **The residual bias is limited by the sensor, not the model.** Bias random walk over the 39 h from cal to check, the new turn-on offset and hysteresis together allow ~±25 °/h, so a ±10 °/h spec cannot be verified with this sensor. The check reports WARN with that reason.
 - **Hysteresis is measured directly** as the heating-minus-cooling difference at 7 matched setpoints. It is quoted with a Monte Carlo 1σ (~1.6–2.0 °/h for the gyros), because in a single loop slow bias wander can mimic it.
-- **Accel Y scale factor is not observable** on this 2-axis mounting: Y lies on the inner axis and never sees gravity. A second, re-indexed mounting is needed.
+- **Every accel term is observable in one mounting.** With the outer axis horizontal the table can tip the platen normal sideways, so the Y up / Y down positions exist. Accel Y scale factor comes out at −203.8 ppm (truth −200) and slope −35.01 ppm/°C (truth −35). On the earlier vertical-outer table it was unobservable.
 
 ## Scenario 5: `thermal_ramp` (results)
-Static thermal ramp over the same range as the step cal: 25 → −40 → +85 → 25 °C at 1 °C/min with 1 h dwells at the extremes, while the table cycles Z up / Z down / X up / X down (60 s each) the whole time. **6.9 h** instead of 24.7 h. One least-squares fit per axis over 400 windows gives bias(T), accel scale factor and misalignment, dT/dt, hysteresis and drift. Both calibrations are then applied to the same check run. See `docs/thermal_test_guide.md` §13.
+Static thermal ramp over the same range as the step cal: 25 → −40 → +85 → 25 °C at 1 °C/min with 1 h dwells at the extremes, while the table cycles the 6 tumble positions (60 s each) the whole time. **6.9 h** instead of 25.3 h. One least-squares fit per axis over 402 windows gives bias(T), accel scale factor and misalignment, dT/dt, hysteresis and drift. Both calibrations are then applied to the same check run. See `docs/thermal_test_guide.md` §13.
 
 | Check run, compensated (worst) | Ramp coefficients | Step coefficients | Spec |
 |---|---|---|---|
-| Gyro bias | 16.2 °/h | 13.5 °/h | ±10 °/h (WARN for both: noise floor 23 / 28 °/h) |
-| Accel bias | 298 µg | 218 µg | ±300 µg |
-| Accel scale factor (X, Z) | 64 ppm | 63 ppm | ±300 ppm |
+| Gyro bias | 14.8 °/h | 15.9 °/h | ±10 °/h (WARN for both: noise floor 23 / 30 °/h) |
+| Accel bias | 322 µg (WARN, floor 445) | 222 µg | ±300 µg |
+| Accel scale factor (X, Y, Z) | 47 ppm | 51 ppm | ±300 ppm |
 
-- **The bias model is as good in a quarter of the time.** The shape of the ramp's gyro bias curve is within 1.9–3.6 °/h of the truth (steps: 2.7–4.7). The two calibrations differ on the check run mostly by a constant: the random bias wander each one absorbed into its 25 °C offset.
+- **The bias model is as good in a quarter of the time.** The shape of the ramp's gyro bias curve is within 1.9–3.6 °/h of the truth (steps: 3.1–5.7). The two calibrations differ on the check run mostly by a constant: the random bias wander each one absorbed into its 25 °C offset.
 - **A static ramp cannot give gyro scale factor or misalignment.** The IMU sees only Earth rate. The ramp coefficient file borrows them from the step cal. This is the usual split: a step test per design, a ramp per unit.
 - **dT/dt and hysteresis are nearly collinear on a ramp** (both flip with direction; r = 0.85 here). The dwells, where dT/dt falls to zero but the hysteresis state holds, separate them. Windows within 10 °C of a reversal are left out because the hysteresis is still switching there.
 - The die lags the chamber by 10 °C at 1 °C/min. Fitting against each die's own temperature sensor removes it.
 
 ## Roadmap (suggested order)
-1. **Multi-position static test** (6-position tumble or 12-point). Estimate accel bias, scale factor and misalignment, plus the true `C_PB`.
-2. **Rate-transfer test** (± rate steps on each axis). Estimate gyro scale factor, misalignment and g-sensitivity. This step adds lever-arm terms to `frames.ideal_imu`.
+1. **Multi-position static test.** The 6-position tumble now runs at every thermal plateau (Scenarios 4 and 5). Still to add: a 12- or 24-point version, and a mount reversal to separate the true `C_PB` (fixture) from the IMU's own misalignment.
+2. **Rate-transfer test.** The maytag (± rates about each gyro axis) now runs at every thermal plateau. Still to add: gyro g-sensitivity in the sensor model and its estimation from the tumble, and lever-arm terms in `frames.ideal_imu`.
 3. **Thermal**: the step (soak) test and the static ramp test are done (Scenarios 4 and 5). Next could be a ramp with continuous rotation, so a per-unit test gets gyro scale factor too.
 4. **Sensor-level effects**: quantization (integer output with LSB), SF nonlinearity and asymmetry. Clipping, anti-alias filtering and vibration rectification are now in the vibe scenario; next would be sine sweeps and shock.
 5. **Timing**: clock drift and jitter between the IMU and the table, dropped samples, status flags. Data from a real IMU will need all of these.

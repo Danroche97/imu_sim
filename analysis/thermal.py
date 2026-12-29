@@ -6,6 +6,8 @@
 Per plateau (cal and check), every static and rate segment gives one row of means:
     y_mean = b + K @ ideal_mean            (ideal = Earth rate / gravity / table rate in the IMU frame)
 solved by least squares for the bias b (3) and the 3x3 matrix K = I + scale-factor + misalignment.
+The tumble (6 static positions, each case axis up and down) gives the accel K; the maytag (+/- rate steps
+about each gyro axis) gives the gyro K. With the outer table axis horizontal every column is observable.
 Across plateaus, against each sensor's own die temperature T (from the housekeeping stream):
     bias(T)  : cubic in dT = T - 25 C
     scale(T) : quadratic in dT
@@ -51,7 +53,7 @@ class ThermalRun:
         self.fs, self.fs_hk, self.fs_tr = side("imu.bin"), side("imu_hk.bin"), side("table_truth.bin")
         site = self.meta["site"]
         self.lat, self.g = site["latitude_deg"], site["gravity_m_s2"]
-        self.table = frames.TwoAxisTable(self.meta["table"]["zero_heading_deg"])
+        self.table = frames.table_from(self.meta["table"])
         self.C_PB = np.array(self.meta["mounting"]["nominal_C_PB"], float)
         self.t_hk = np.arange(len(self.hk)) / self.fs_hk
         self.temp = {"gyro": np.asarray(self.hk["temp_gyro"], float), "accel": np.asarray(self.hk["temp_accel"], float)}
@@ -94,8 +96,9 @@ def segment_rows(run):
 
 
 def solve_plateau(rows):
-    """Least-squares b and K for gyro (all segments) and accel (static segments; the Y column of K is
-    unobservable because accel Y never sees gravity in this mounting)."""
+    """Least-squares b and K for gyro (all segments) and accel (static segments). An accel column of K is
+    solved only if gravity excites it (its input spans more than +/-0.3 g over the statics); with the full
+    tumble on the horizontal-outer table all three are. Unexcited columns are NaN."""
     out = {}
     W = np.array([r["ideal_gyro"] for r in rows])
     Y = np.array([r["gyro"] for r in rows])
@@ -106,10 +109,12 @@ def solve_plateau(rows):
     st = [r for r in rows if r["kind"] == "static"]
     F = np.array([r["ideal_accel"] for r in st])
     A = np.array([r["accel"] for r in st])
-    X = np.column_stack([np.ones(len(F)), F[:, 0], F[:, 2]])
+    cols = [m for m in range(3) if np.ptp(F[:, m]) > 0.6 * 9.8]
+    X = np.column_stack([np.ones(len(F))] + [F[:, m] for m in cols])
     c, *_ = np.linalg.lstsq(X, A, rcond=None)
     K = np.full((3, 3), np.nan)
-    K[:, 0], K[:, 2] = c[1], c[2]
+    for n, m in enumerate(cols):
+        K[:, m] = c[1 + n]
     out["accel"] = {"b": c[0], "K": K, "T": np.mean([r["T_accel"] for r in st], 0),
                     "resid_rms": np.sqrt(np.mean((A - X @ c) ** 2, 0))}
     return out
@@ -467,7 +472,11 @@ def cal_checks(res):
               + (f"; direct up−down at {n_p} matched setpoints" if n_p else "") + ("; 1σ = bias wander alone" if hs else "")))
         mt = np.abs(f["mis_trend_urad_per_c"]).max()
         _add(C, f"{s} misalignment stable over temperature", "PASS" if mt < 2 else "WARN", f"largest trend {mt:.2f} µrad/°C")
-    _add(C, "accel Y scale factor", "WARN", "not observable: accel Y lies on the inner table axis and never sees gravity (needs a re-indexed mounting)")
+    miss = [AX[j] for j in range(3) if res["coef"]["accel"]["sf_poly_ppm"][j] is None]
+    if miss:
+        _add(C, f"accel {'/'.join(miss)} scale factor", "WARN", "not observable: no tumble position puts gravity on this axis")
+    else:
+        _add(C, "accel tumble covers every axis", "PASS", "6 positions put each accel through ±1 g: full scale factor and misalignment")
     return C
 
 

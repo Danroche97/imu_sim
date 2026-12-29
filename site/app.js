@@ -509,8 +509,8 @@ const VIEWS = {
       <p style="margin-top:0">This is a demonstration built from <b>simulated</b> data. No real sensor was measured. The simulation injects known
       noise (the answer key), so every estimate can be scored.</p>
       <p>Scenario <b>${esc(m.scenario)}</b>: ${esc(m.description)}</p>
-      <p>${m.kind === "thermal_ramp" ? `Chamber ${m.legs.filter((l) => l.direction !== "hold").map((l) => `→ ${l.to_c} °C`).join(" ")} at 1 °C/min with dwells, while the 2-axis table cycles 4 static positions (${m.measure.static_s} s each). No rate steps.
-      Streams: IMU 1000 Hz, housekeeping (die temperatures) 10 Hz, table truth with chamber air temperature 100 Hz.` : m.kind === "thermal" ? `Chamber ramps ${m.chamber.ramp_c_per_min} °C/min, ${m.chamber.soak_s / 60} min soak per plateau, then 4 static positions and ±${m.measure.rates_dps.join("/")} °/s rate steps on the 2-axis table inside the chamber.
+      <p>${m.kind === "thermal_ramp" ? `Chamber ${m.legs.filter((l) => l.direction !== "hold").map((l) => `→ ${l.to_c} °C`).join(" ")} at 1 °C/min with dwells, while the 2-axis table (outer axis horizontal) cycles the ${m.measure.positions.length} tumble positions (${m.measure.static_s} s each). No rotation.
+      Streams: IMU 1000 Hz, housekeeping (die temperatures) 10 Hz, table truth with chamber air temperature 100 Hz.` : m.kind === "thermal" ? `Chamber ramps ${m.chamber.ramp_c_per_min} °C/min, ${m.chamber.soak_s / 60} min soak per plateau, then a ${m.measure.positions.length}-position tumble (each case axis up and down) and a maytag (±${m.measure.rates_dps.join("/")} °/s about each gyro axis) on the 2-axis table (outer axis horizontal) inside the chamber.
       Streams: IMU 1000 Hz, housekeeping (die temperatures) 10 Hz, table truth with chamber air temperature 100 Hz.` : m.kind === "vibe" ? `Profile ${esc(m.profile.name)}, ${m.profile.grms.toFixed(2)} grms, one ${m.run_s} s run per axis on an electrodynamic shaker.
       Streams: IMU ${m.rates_hz.imu} Hz, vibration DAQ (control + monitor accelerometers) ${m.rates_hz.vib_daq || 8000} Hz, housekeeping 10 Hz.`
       : `Site latitude ${m.site.latitude_deg}°, g = ${m.site.gravity_m_s2.toFixed(5)} m/s². ${esc(m.table.type)} rate table, zero heading ${m.table.zero_heading_deg}°.
@@ -1124,7 +1124,7 @@ const TVIEWS = {
       const V = Cs.bias[j];
       chartCard(main, `${s} ${a} bias vs die temperature`, `${u} · blue: cooling · red: heating · line: cubic fit · dashed: truth`,
         { x: V.x, xlabel: "die temperature (°C)", xname: "T (°C)", series: vsTSeries(V) },
-        `<p>Each point is one plateau: the bias from a least-squares fit of the 4 static positions and 18 rate steps. The cubic is in ΔT = T − 25 °C.
+        `<p>Each point is one plateau: the bias from a least-squares fit of the ${D.meta.measure.positions.length}-position tumble and the ${D.meta.measure.maytag.length * D.meta.measure.rates_dps.length * 2} maytag rate steps. The cubic is in ΔT = T − 25 °C.
         It is offset from the truth by the sensor's own bias wander during the 18 h run, which the repeated 25 °C plateau only partly removes (guide §7.2).</p>`);
       const p = co.bias_poly[j];
       add(main, `<section class="card"><h2>Coefficients</h2><div class="sub">bias(T) = b₀ + b₁ΔT + b₂ΔT² + b₃ΔT³, ΔT = T − 25 °C</div><div class="table-wrap"><table>
@@ -1137,11 +1137,11 @@ const TVIEWS = {
     } else if (S.tCal === "sf") {
       const V = Cs.sf[j];
       if (!co.sf_poly_ppm[j]) {
-        add(main, `<div class="card small"><b>Accel Y scale factor is not observable in this mounting.</b><p class="muted" style="margin:6px 0 0">Accel Y lies along the inner table axis, which stays horizontal, so no orientation of the 2-axis table puts gravity on it. Its bias is still measured. A real calibration adds a second mounting with the IMU rotated 90° on the platen.</p></div>`);
+        add(main, `<div class="card small"><b>${s} ${a} scale factor is not observable in this test.</b><p class="muted" style="margin:6px 0 0">No position puts its input on this axis.</p></div>`);
       }
       chartCard(main, `${s} ${a} scale-factor error vs die temperature`, `ppm · ${s === "gyro" ? "from ±20/100/300 °/s rate steps" : "from ±1 g static positions"} · dashed: truth`,
         { x: V.x, xlabel: "die temperature (°C)", xname: "T (°C)", series: vsTSeries(V) },
-        `<p>Scale factor is the slope of output vs input. ${s === "gyro" ? "The ±300 °/s rate steps give a huge signal, so it lands within a few ppm of the truth at every plateau." : "The ±1 g positions give the slope for X and Z."} Fitted as a quadratic in ΔT.</p>`);
+        `<p>Scale factor is the slope of output vs input. ${s === "gyro" ? "The maytag spins each gyro axis at ±20/100/300 °/s in turn: a huge signal, so it lands within a few ppm of the truth at every plateau." : "The tumble puts each accel through +1 g and −1 g. The outer table axis is horizontal, so tipping it brings even the axis along the platen normal onto gravity, all in one mounting."} Fitted as a quadratic in ΔT.</p>`);
     } else if (S.tCal === "resid") {
       const V = Cs.resid[j], h = Math.abs(co.hysteresis_half_width[j]), hs = co.hysteresis_sigma_wander;
       chartCard(main, `${s} ${a} bias − fit`, `${u} · red heating sits above, blue cooling below · lines: ±ĥ = ${h.toFixed(2)}${hs ? ` ± ${hs[j].toFixed(1)} (1σ)` : ""}${Cs.truth ? ` · truth ±${Cs.truth.hysteresis_half_width[j].toFixed(2)}` : ""}`,
@@ -1156,7 +1156,7 @@ const TVIEWS = {
         { x: xs, xlabel: "die temperature (°C)", xname: "T (°C)", series: [
           ...keys.map((k) => ({ label: `K${k}`, data: nanull(o.map((i) => M.K[k][i])), color: col(k), width: second(k) ? 1 : 1.8, points: false, spanGaps: true })),
           ...(M.truth ? keys.map((k) => ({ label: `truth ${k}`, data: konst(xs, M.truth[k]), color: col(k), dash: [3, 4], width: 1, toggle: `K${k}` })) : [])] },
-        `<p>Misalignment comes from mechanical placement, so it should not change with temperature. The fit uses one constant per term.${s === "accel" ? " The accel KXY and KZY terms need a Y input and are not observable in this mounting." : ""}
+        `<p>Misalignment comes from mechanical placement, so it should not change with temperature. The fit uses one constant per term.${s === "accel" ? " The tumble excites every accel input, so all six terms are measured." : " The maytag excites every gyro input, so all six terms are measured."}
         The truth includes the fixture's misalignment on the table: a calibration on this fixture cannot separate the two, and doesn't need to if the IMU is used on the same mounting.</p>`);
     } else {
       const R = Cs.rate_fit[j], c = co.rate_coeff[j], t = Cs.truth ? Cs.truth.rate_coeff[j] : null;
@@ -1249,7 +1249,7 @@ const RVIEWS = {
     const hero = add(main, `<div class="hero">
       <a class="status" href="#health/checks"><div class="big">${nPass}/${C.length}</div>
         <div class="txt">Checks passed${nWarn ? ` · ${nWarn} warnings` : ""}<span>Ramp fit, terms, model vs step cal and truth, check run with both coefficient sets</span></div>${chev}</a>
-      <div class="hero-sub">Thermal ramp test: the chamber ramps 25 → −40 → +85 → 25 °C at 1 °C/min while the IMU sits on four static positions, ${(m.duration_s / 3600).toFixed(1)} h in total.
+      <div class="hero-sub">Thermal ramp test: the chamber ramps 25 → −40 → +85 → 25 °C at 1 °C/min while the IMU cycles six static tumble positions, ${(m.duration_s / 3600).toFixed(1)} h in total.
       The same check run as the step test (${(m.check_s / 3600).toFixed(1)} h) scores both calibrations. The step calibration took ${(m.step_cal_s / 3600).toFixed(1)} h.</div></div>`);
     hero.querySelector(".status").style.cssText = "background:transparent;border:1px solid var(--warn);color:var(--warn)";
     const grid = add(main, '<div class="tgrid"></div>');
@@ -1290,7 +1290,7 @@ const RVIEWS = {
       const T = D.temps;
       chartCard(main, "Temperatures", "°C · chamber air and gyro die sensors",
         { x: T.t_h, xlabel: "hours", xname: "t (h)", series: tempTraces(T) },
-        "<p>The chamber never stops. It ramps at 1 °C/min and dwells for an hour at each extreme, so the die catches up and the dT/dt term decays to zero while the hysteresis state holds. The table cycles Z up, Z down, X up and X down, 60 s each, the whole time.</p>");
+        "<p>The chamber never stops. It ramps at 1 °C/min and dwells for an hour at each extreme, so the die catches up and the dT/dt term decays to zero while the hysteresis state holds. The table cycles the six tumble positions (each case axis up and down), 60 s each, the whole time.</p>");
       chartCard(main, "Die temperature rate", "°C/min · causal 60 s difference",
         { x: T.t_h, xlabel: "hours", xname: "t (h)", series: AXES.map((a, i) => ({ label: `gyro ${a}`, data: T.rate[i], color: color(i), width: 1.2 })) },
         `<p>On the ramps the die settles at the chamber rate after a few time constants. That is the only excitation the dT/dt coefficient gets. The regressors for dT/dt and hysteresis are correlated (r = ${m.rate_hyst_corr.toFixed(2)}): both flip sign with the ramp direction. The dwells, where dT/dt goes to zero but the hysteresis state does not, are what separate them.</p>`);
@@ -1302,7 +1302,7 @@ const RVIEWS = {
       return;
     }
     add(main, statusRows(D.checks));
-    add(main, `<div class="card small muted">The gyro bias WARN on the check run is the same as in the step test: ±${m.spec_limits.gyro_bias_deg_per_hr} °/h is tighter than this sensor's bias random walk allows. The scale-factor WARNs are by design: a static test cannot see gyro scale factor, and accel Y never sees gravity in this mounting.</div>`);
+    add(main, `<div class="card small muted">The gyro bias WARN on the check run is the same as in the step test: ±${m.spec_limits.gyro_bias_deg_per_hr} °/h is tighter than this sensor's bias random walk allows. The gyro scale-factor WARN is by design: a static test cannot see gyro scale factor, so the ramp borrows it from the step cal. Every accel term, Y included, comes from the ramp itself.</div>`);
   },
 
   signals(main) {
@@ -1334,11 +1334,11 @@ const RVIEWS = {
         ${tbl(`bias @25 °C (${u})`, "b25", "b25_sd", d)}${tbl(`bias slope (${u}/°C)`, "tc1", "tc1_sd", d + 1)}
         ${tbl(`dT/dt (${u} per °C/min)`, "rate", "rate_sd", d)}${tbl(`hysteresis ± (${u})`, "hyst", "hyst_sd", d)}</tbody></table></div>
         ${about(`<p>Bias offset, slope, dT/dt and hysteresis all come from the same ${D.meta.n_rows} windows in one least-squares fit. The ±1σ is what bias wander alone would scatter them by.
-        ${s === "gyro" ? "Gyro scale factor and misalignment are not in this table: a static IMU sees only Earth rate (15 °/h), about 10⁻⁵ of the ±300 °/s steps. The ramp coefficient file borrows them from the step calibration." : "Accel X and Z scale factor and the misalignment to them come from the ±1 g positions, like the step test."}</p>`)}</section>`);
+        ${s === "gyro" ? "Gyro scale factor and misalignment are not in this table: a static IMU sees only Earth rate (15 °/h), about 10⁻⁵ of the ±300 °/s steps. The ramp coefficient file borrows them from the step calibration." : "Accel scale factor and misalignment for all three axes come from the six ±1 g positions, like the step test."}</p>`)}</section>`);
       if (s === "accel" && t.sf) {
         add(main, `<section class="card"><h2>Accel scale factor</h2><div class="sub">ppm at 25 °C / ppm per °C / ppm per °C²</div><div class="table-wrap"><table>
           <thead><tr><th>Axis</th><th class="num">Ramp</th><th class="num">Steps</th><th class="num">Truth</th></tr></thead><tbody>
-          ${[0, 2].map((i) => `<tr><td>${AXES[i]}</td>${["ramp", "step", "truth"].map((n) => `<td class="num">${t.sf[n] && t.sf[n][i] ? [2, 1, 0].map((k) => t.sf[n][i][k].toFixed(k === 0 ? 2 : 1)).join(" / ") : "–"}</td>`).join("")}</tr>`).join("")}
+          ${[0, 1, 2].map((i) => `<tr><td>${AXES[i]}</td>${["ramp", "step", "truth"].map((n) => `<td class="num">${t.sf[n] && t.sf[n][i] ? [2, 1, 0].map((k) => t.sf[n][i][k].toFixed(k === 0 ? 2 : 1)).join(" / ") : "–"}</td>`).join("")}</tr>`).join("")}
           </tbody></table></div></section>`);
       }
     }
@@ -1365,7 +1365,7 @@ const RVIEWS = {
     const ws = (n, i) => Math.max(...K[n].sf[i].filter((v) => v != null).map(Math.abs));
     add(main, `<section class="card"><h2>Worst compensated residual</h2><div class="sub">${s} · check run · spec ±${L} ${u}${s === "gyro" ? ` and ±${D.meta.spec_limits.gyro_sf_ppm} ppm` : ` and ±${D.meta.spec_limits.accel_sf_ppm} ppm`}</div>
       <div class="table-wrap"><table><thead><tr><th>Axis</th><th class="num">Bias<br>ramp</th><th class="num">Bias<br>steps</th><th class="num">SF ppm<br>ramp</th><th class="num">SF ppm<br>steps</th></tr></thead><tbody>
-      ${AXES.map((a, i) => (s === "accel" && i === 1) ? `<tr><td>${a}</td><td class="num">${w("ramp", i).toFixed(s === "gyro" ? 1 : 0)}</td><td class="num">${w("step", i).toFixed(s === "gyro" ? 1 : 0)}</td><td class="num">–</td><td class="num">–</td></tr>`
+      ${AXES.map((a, i) => K.ramp.sf[i].every((v) => v == null) ? `<tr><td>${a}</td><td class="num">${w("ramp", i).toFixed(s === "gyro" ? 1 : 0)}</td><td class="num">${w("step", i).toFixed(s === "gyro" ? 1 : 0)}</td><td class="num">–</td><td class="num">–</td></tr>`
         : `<tr><td>${a}</td><td class="num">${w("ramp", i).toFixed(s === "gyro" ? 1 : 0)}</td><td class="num">${w("step", i).toFixed(s === "gyro" ? 1 : 0)}</td>
         <td class="num">${ws("ramp", i).toFixed(0)}</td><td class="num">${ws("step", i).toFixed(0)}</td></tr>`).join("")}</tbody></table></div>
       ${about(s === "gyro" ? "<p>The gyro scale factor matches exactly because the ramp coefficient file uses the step calibration's gyro scale factor and misalignment: a static ramp cannot measure them. A ramp-only program needs a separate room-temperature rate test, or accepts the scale factor's temperature slope as uncalibrated.</p>" : "<p>Accel scale factor comes from the ±1 g positions in both tests, so both calibrations compensate it to a similar level.</p>")}</section>`);

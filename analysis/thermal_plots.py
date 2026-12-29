@@ -61,7 +61,7 @@ def sensor_fig(res, sensor):
         ax = axs[1, j]
         sf = f["sf_ppm"][:, j]
         if c["sf_poly_ppm"][j] is None:
-            ax.text(0.5, 0.5, "not observable in this mounting:\naccel Y lies on the inner table axis\nand never sees gravity",
+            ax.text(0.5, 0.5, "not observable in this test:\nno position puts gravity on this axis",
                     ha="center", va="center", transform=ax.transAxes, color=WARN_C, fontsize=10)
             if tr:
                 ax.plot(tr["T"], tr["sf_ppm"][:, j], color=TXT, lw=1, ls="--", label="truth (uncalibrated)")

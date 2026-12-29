@@ -75,7 +75,7 @@ def generate(scn: dict, out: Path, chunk_s: float = 600.0, verbose=True):
     g = frames.normal_gravity(lat, h)
 
     tab_cfg = scn["table"]
-    table = frames.TwoAxisTable(tab_cfg["zero_heading_deg"])
+    table = frames.table_from(tab_cfg)
     profile = make_profile(tab_cfg["profile"])
 
     mnt = scn["mounting"]
@@ -162,12 +162,7 @@ def generate(scn: dict, out: Path, chunk_s: float = 600.0, verbose=True):
         "clock": "All streams share one timebase (t_ns since IMU power-on); no offset/jitter simulated yet.",
         "site": {"latitude_deg": lat, "height_m": h, "gravity_m_s2": g,
                  "earth_rate_rad_s": frames.OMEGA_IE, "local_frame": "NED"},
-        "table": {
-            "type": "2-axis", "outer_axis": "vertical (L z, Down); angle about +Down",
-            "inner_axis": "horizontal, along outer-gimbal x; angle about +x",
-            "zero_heading_deg": tab_cfg["zero_heading_deg"],
-            "C_LP": "Rz(zero_heading + outer) @ Rx(inner)",
-        },
+        "table": {"type": "2-axis", "zero_heading_deg": tab_cfg["zero_heading_deg"], **table.describe()},
         "mounting": {"nominal_C_PB": mnt["nominal_C_PB"], "lever_arm_P_m": mnt["lever_arm_P_m"],
                      "note": "Fixture misalignment relative to nominal is unknown and must be estimated."},
         "thermal_chamber_setpoint_c": scn["thermal"]["chamber_setpoint_c"],

@@ -1,6 +1,7 @@
-"""Thermal tests on a 2-axis rate table in a chamber, -40 to +85 C.
-Step test ('cal', 'check'): plateaus with static positions and rate steps at every plateau.
-Ramp test ('ramp'): continuous chamber ramps and dwells while the table cycles through static positions.
+"""Thermal tests on a 2-axis rate table (outer axis horizontal) in a chamber, -40 to +85 C.
+Step test ('cal', 'check'): at every plateau a 6-position tumble (each case axis up and down) and a
+maytag (+/- rate steps about each gyro axis in turn).
+Ramp test ('ramp'): continuous chamber ramps and dwells while the table cycles the 6 tumble positions.
 
     python -m imusim.thermal_test scenarios/thermal_steps.json --run cal   -o data/thermal_cal
     python -m imusim.thermal_test scenarios/thermal_steps.json --run check -o data/thermal_check
@@ -36,12 +37,41 @@ UG = G0 * 1e-6
 
 
 # ================================================================ test schedule
+class _Log:
+    """Segment log with 2-axis moves. Each segment: {t0, t1, kind, outer0, inner0, outer_rate, inner_rate (deg, deg/s), ...}."""
+
+    def __init__(self, move_rate):
+        self.t, self.o, self.i, self.segs, self.mr, self.k = 0.0, 0.0, 0.0, [], move_rate, 0
+
+    def seg(self, kind, dur, **kw):
+        s = dict(t0=self.t, t1=self.t + dur, kind=kind, outer0=self.o, inner0=self.i, outer_rate=0.0, inner_rate=0.0, plateau=self.k)
+        s.update(kw)
+        self.segs.append(s)
+        self.t += dur
+        self.o = (self.o + s["outer_rate"] * dur) % 360
+        self.i = (self.i + s["inner_rate"] * dur) % 360
+        return s
+
+    def move_to(self, outer, inner):
+        """Outer first, then inner, each the short way round at the move rate."""
+        for key, target in (("outer", outer), ("inner", inner)):
+            cur = self.o if key == "outer" else self.i
+            d = (target - cur + 180) % 360 - 180
+            d = 180.0 if d == -180 else d
+            if abs(d) > 1e-9:
+                self.seg("move", abs(d) / self.mr, **{f"{key}_rate": float(np.sign(d) * self.mr)})
+
+
+def _positions(ms):
+    return [(p["name"], float(p["outer_deg"]), float(p["inner_deg"])) for p in ms["positions"]]
+
+
 def build_ramp_schedule(scn, run):
     """Ramp test: continuous chamber ramps between holds while the table cycles through the static
-    positions without stopping (no rate steps). Returns (knots, segs, legs, T_end); each leg is one
-    ramp plus the dwell after it, with its direction."""
+    tumble positions without stopping (no rotation). Returns (knots, segs, legs, T_end); each leg is
+    one ramp plus the dwell after it, with its direction."""
     ms, r = scn["measure"], scn["runs"][run]
-    pos = [(p["name"], p["inner_deg"]) for p in ms["positions"]]
+    pos = _positions(ms)
     T = float(r["start_c"])
     knots, legs, t = [(0.0, T)], [], float(r["hold_s"])
     legs.append({"index": 0, "direction": "hold", "from_c": T, "to_c": T, "t0_s": 0.0, "t_ramp1_s": 0.0, "t1_s": t})
@@ -55,87 +85,63 @@ def build_ramp_schedule(scn, run):
         T = to
     T_end = t
     knots.append((T_end, T))
-    segs, t, inner, i = [], 0.0, 0.0, 0
+    log, n = _Log(ms["move_rate_dps"]), 0
     leg_at = lambda tt: next(L["index"] for L in legs if tt < L["t1_s"] or L is legs[-1])
-    while t < T_end:
-        name, target = pos[i % len(pos)]
-        d = (target - inner + 180) % 360 - 180
-        d = 180.0 if d == -180 else d
-        if abs(d) > 1e-9:
-            dur = abs(d) / ms["move_rate_dps"]
-            segs.append(dict(t0=t, t1=t + dur, kind="move", outer0=0.0, inner0=inner, outer_rate=0.0,
-                             inner_rate=np.sign(d) * ms["move_rate_dps"], plateau=leg_at(t)))
-            t += dur
-            inner = (inner + d) % 360
-        dur = min(ms["static_s"], T_end - t)
+    while log.t < T_end:
+        name, o, i = pos[n % len(pos)]
+        log.k = leg_at(log.t)
+        log.move_to(o, i)
+        dur = min(ms["static_s"], T_end - log.t)
         if dur <= 0:
             break
-        segs.append(dict(t0=t, t1=t + dur, kind="static", outer0=0.0, inner0=inner, outer_rate=0.0, inner_rate=0.0,
-                         position=name, plateau=leg_at(t)))
-        t += dur
-        i += 1
-    return knots, segs, legs, T_end
+        log.k = leg_at(log.t)
+        log.seg("static", dur, position=name)
+        n += 1
+    return knots, log.segs, legs, T_end
 
 
 def build_schedule(scn, run):
-    """Chamber setpoint knots [(t, T)] and the table/test log: a list of segments
-    {t0, t1, kind: soak|static|rate|move, outer0, inner0, outer_rate, inner_rate (deg, deg/s), ...}."""
+    """Chamber setpoint knots [(t, T)] and the table/test log. Step test, at every plateau: soak at Z up,
+    then the tumble (every static position, each case axis up and down) and the maytag (+/- rate steps
+    about each rotation setup in ms["maytag"], which together put every gyro axis on a table axis)."""
     ch, ms = scn["chamber"], scn["measure"]
     r = scn["runs"][run]
     if r.get("test") == "ramp":
         return build_ramp_schedule(scn, run)
-    pos = {p["name"]: p["inner_deg"] for p in ms["positions"]}
+    pos = _positions(ms)
+    park = pos[0]
     knots = [(0.0, float(r["start_c"]))]
-    segs, plateaus = [], []
-    t, T, inner = 0.0, float(r["start_c"]), 0.0
+    plateaus = []
+    log = _Log(ms["move_rate_dps"])
+    T = float(r["start_c"])
     last_dir = "start"
-
-    def seg(kind, dur, **kw):
-        nonlocal t
-        s = dict(t0=t, t1=t + dur, kind=kind, outer0=0.0, inner0=inner, outer_rate=0.0, inner_rate=0.0, plateau=k)
-        s.update(kw)
-        segs.append(s)
-        t += dur
-        return s
-
-    def move_to(target):
-        nonlocal inner
-        d = (target - inner + 180) % 360 - 180
-        d = 180.0 if d == -180 else d
-        if abs(d) < 1e-9:
-            return
-        dur = abs(d) / ms["move_rate_dps"]
-        seg("move", dur, inner_rate=np.sign(d) * ms["move_rate_dps"])
-        inner = (inner + d) % 360
-
     for k, Tp in enumerate(r["plateaus_c"]):
+        log.k = k
         Tp = float(Tp)
         direction = "hold" if Tp == T else ("down" if Tp < T else "up")
         if direction != "hold":
             last_dir = direction
         ramp = abs(Tp - T) / ch["ramp_c_per_min"] * 60
-        move_to(pos["Z up"])
-        t_ramp0 = t
-        seg("soak", ramp + ch["soak_s"], position="Z up", setpoint_c=Tp, ramp_s=ramp)
+        log.move_to(park[1], park[2])
+        t_ramp0 = log.t
+        log.seg("soak", ramp + ch["soak_s"], position=park[0], setpoint_c=Tp, ramp_s=ramp)
         knots += [(t_ramp0, T), (t_ramp0 + ramp, Tp)]
         T = Tp
-        t_meas0 = t
-        for p in ms["positions"]:
-            move_to(p["inner_deg"])
-            seg("static", ms["static_s"], position=p["name"])
-            if p["name"] in ms["outer_rate_at"]:
-                for rr in ms["rates_dps"]:
-                    for sgn in (1, -1):
-                        seg("rate", ms["rate_s"], position=p["name"], outer_rate=sgn * rr, rate_axis="outer", rate_dps=sgn * rr)
-            if p["name"] == ms["inner_rate_at"]:
-                for rr in ms["rates_dps"]:
-                    for sgn in (1, -1):
-                        seg("rate", ms["rate_s"], position=p["name"], inner_rate=sgn * rr, rate_axis="inner", rate_dps=sgn * rr)
-        move_to(pos["Z up"])
+        t_meas0 = log.t
+        for name, o, i in pos:                                     # tumble
+            log.move_to(o, i)
+            log.seg("static", ms["static_s"], position=name)
+        for mt in ms["maytag"]:                                    # maytag: +/- rates about one table axis
+            log.move_to(float(mt["outer_deg"]), float(mt["inner_deg"]))
+            for rr in ms["rates_dps"]:
+                for sgn in (1, -1):
+                    log.seg("rate", ms["rate_s"], position=f"maytag {mt['gyro']}", rate_axis=mt["axis"], rate_dps=sgn * rr,
+                            maytag=mt["gyro"], **{f"{mt['axis']}_rate": float(sgn * rr)})
+        log.move_to(park[1], park[2])
         plateaus.append({"index": k, "setpoint_c": Tp, "direction": direction, "approach": last_dir,
-                         "t_soak0_s": t_ramp0, "t_meas0_s": t_meas0, "t_meas1_s": t})
-    knots.append((t, T))
-    return knots, segs, plateaus, t
+                         "t_soak0_s": t_ramp0, "t_meas0_s": t_meas0, "t_meas1_s": log.t})
+    knots.append((log.t, T))
+    return knots, log.segs, plateaus, log.t
 
 
 def table_state(segs, t):
@@ -231,7 +237,7 @@ def generate(scn, run, out, chunk_s=600.0, verbose=True):
     fs, fs_hk, fs_tr = scn["rates_hz"]["imu"], scn["rates_hz"]["hk"], scn["rates_hz"]["truth"]
     lat, hgt = scn["site"]["latitude_deg"], scn["site"]["height_m"]
     grav = frames.normal_gravity(lat, hgt)
-    table = frames.TwoAxisTable(scn["table"]["zero_heading_deg"])
+    table = frames.table_from(scn["table"])
     mnt = scn["mounting"]
     C_PB = np.array(mnt["nominal_C_PB"], float) @ frames.rotvec_to_dcm(np.array(mnt["fixture_misalignment_mrad"]) * 1e-3)
 
@@ -318,9 +324,7 @@ def generate(scn, run, out, chunk_s=600.0, verbose=True):
         "start_time_utc": scn["start_time_utc"], "duration_s": T_end,
         "files": {"imu": "imu.bin", "hk": "imu_hk.bin", "truth": "table_truth.bin"},
         "site": {"latitude_deg": lat, "height_m": hgt, "gravity_m_s2": grav, "earth_rate_rad_s": frames.OMEGA_IE},
-        "table": {"type": "2-axis", "zero_heading_deg": scn["table"]["zero_heading_deg"],
-                  "outer_axis": "vertical (L z, Down)", "inner_axis": "horizontal, along platen x",
-                  "C_LP": "Rz(zero_heading + outer) @ Rx(inner)"},
+        "table": {"type": "2-axis", "zero_heading_deg": scn["table"]["zero_heading_deg"], **table.describe()},
         "mounting": {"nominal_C_PB": mnt["nominal_C_PB"], "note": mnt["note"]},
         "chamber": scn["chamber"], "measure": scn["measure"], "spec_limits": scn["spec_limits"],
         "test": rc.get("test", "step"),

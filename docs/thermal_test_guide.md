@@ -46,8 +46,9 @@ Many programs use both. The soak test gives the reference model. The ramp test i
      │   air: −40 … +85 °C, 2 °C/min ramps                   │
      │                                                       │
      │        ┌─────── 2-axis rate table ───────┐            │
-     │        │  outer axis: vertical           │            │
-     │        │  inner axis: horizontal         │            │
+     │        │  outer axis: horizontal         │            │
+     │        │  inner axis: platen normal,     │            │
+     │        │   tipped by the outer axis      │            │
      │        │        ┌──────┐                 │            │
      │        │        │ IMU  │  die temperature sensors     │
      │        │        └──────┘  on each gyro and accel chip │
@@ -58,6 +59,7 @@ Many programs use both. The soak test gives the reference model. The ramp test i
 
 - **Chamber**: the setpoint steps; the air follows a first-order lag (τ ≈ 90 s) with ±0.1 °C control ripple.
 - **Rate table inside the chamber** (or a thermal enclosure around the platen), so rate steps can be run at temperature. This is what lets you measure scale factor vs temperature, not just bias.
+- **Table geometry: outer axis horizontal.** The inner axis is the platen normal. It is vertical at outer angle 0 and tips with the outer gimbal. With this arrangement the two axes can point every case axis of the IMU up or down without re-mounting it (§6.2).
 - **Temperature sensors**: one on each sensor die (reported in the housekeeping stream at 10 Hz) and one on the board. The analysis models every sensor against **its own die temperature**, not the chamber air.
 
 ### 3.1 Which temperature?
@@ -116,7 +118,7 @@ Other common ranges:
 
 ### 5.2 The step plan
 
-**Cal run (17 plateaus, 24.7 h):**
+**Cal run (17 plateaus, 25.3 h):**
 
 ```
 25 → 10 → −5 → −20 → −40 → −20 → −5 → 10 → 25 → 40 → 55 → 70 → 85 → 70 → 55 → 40 → 25
@@ -128,7 +130,7 @@ Other common ranges:
 - **Nine distinct temperatures** are plenty for a cubic bias and a quadratic scale factor. With 17 plateaus, a cubic plus a drift term (§7.2) leaves 12 degrees of freedom to show the residual.
 - **25 °C three times** (start, mid-run heating, end cooling) makes slow in-run drift observable separately from temperature (§7.2).
 
-**Check run (9 plateaus, 13.9 h), at temperatures the cal never visited:**
+**Check run (9 plateaus, 14.2 h), at temperatures the cal never visited:**
 
 ```
 25 → 5 → −25 → −35 → −10 → 20 → 50 → 80 → 25     (new power-on: new turn-on bias)
@@ -149,21 +151,34 @@ A check at the calibration temperatures only proves that the fit passes through 
 
 ## 6. What happens at each plateau
 
-After the soak the table runs a fixed sequence, about 15 min long, while the chamber holds temperature:
+After the soak the table runs a fixed sequence, about 18 min long, while the chamber holds temperature. It has two parts: a **tumble** through gravity and a **maytag**, which spins the IMU back and forth about each gyro axis in turn.
 
-| Segment | Inner angle | Outer | Duration | Gives |
-|---|---|---|---|---|
-| Static Z up | 0° | 0 | 60 s | gyro: Earth rate; accel: +1 g on Z |
-| Static Z down | 180° | 0 | 60 s | accel: −1 g on Z |
-| Static X up | 90° | 0 | 60 s | accel: +1 g on X |
-| Static X down | 270° | 0 | 60 s | accel: −1 g on X |
-| Outer rate ±20, ±100, ±300 °/s at Z up | 0° | ω | 36 s each | gyro Z column |
-| Outer rate ±20, ±100, ±300 °/s at X up | 90° | ω | 36 s each | gyro X column |
-| Inner rate ±20, ±100, ±300 °/s at Z up | rotating | 0 | 36 s each | gyro Y column |
+**Tumble** (static, 60 s each). Each IMU case axis goes up and then down:
+
+| Position | Outer | Inner | Gives |
+|---|---|---|---|
+| Z up | 0° | 0° | accel: +1 g on Z |
+| X up | 270° | 0° | accel: +1 g on X |
+| Y up | 270° | 90° | accel: +1 g on Y |
+| Y down | 90° | 90° | accel: −1 g on Y |
+| X down | 90° | 0° | accel: −1 g on X |
+| Z down | 180° | 0° | accel: −1 g on Z |
+
+Every static position also gives the gyro Earth rate, about 15 °/h, in a different direction. The order keeps the moves short.
+
+**Maytag** (36 s each, CW then CCW at ±20, ±100 and ±300 °/s):
+
+| Setup | Outer | Inner | Rotating axis | Gyro on it | Gives |
+|---|---|---|---|---|---|
+| Z | 0° | rotating | inner (vertical) | Z | gyro Z column of K |
+| Y | rotating | 0° | outer (horizontal) | Y | gyro Y column |
+| X | rotating | 90° | outer (horizontal) | X | gyro X column |
 
 The first 3 s of each segment (the settle) are dropped.
 
-**Why 36 s?** At 20, 100 and 300 °/s, 36 s is 2, 10 and 30 full turns. On the inner axis, gravity and Earth rate rotate through the sensor frame during the turn; over a whole number of turns they average out exactly.
+**Why 36 s?** At 20, 100 and 300 °/s, 36 s is 2, 10 and 30 full turns. In the outer-axis setups gravity sweeps through the two accels perpendicular to that axis, and the horizontal part of Earth rate sweeps through the gyros. Over a whole number of turns both average out exactly, so the mean ideal input is the table rate alone.
+
+**Why "maytag".** The motion is back and forth, like a washing-machine agitator: the same rate one way, then the other. The ±ω pair is the point. The difference of the two outputs isolates the scale factor and the cross-axis terms; the sum isolates the bias (§6.1).
 
 ### 6.1 The plateau regression
 
@@ -182,16 +197,21 @@ $$
 \begin{bmatrix} b^\top \\ K^\top\end{bmatrix}
 $$
 
-That gives 12 unknowns per triad (3 bias + 9 matrix entries). For the gyro there are 22 equations (4 static + 18 rate segments), and ±rate pairs make the design well conditioned: the difference of +ω and −ω isolates $K$, the sum isolates $b$.
+That gives 12 unknowns per triad (3 bias + 9 matrix entries).
 
-### 6.2 Observability: the accel Y scale factor
+- **Gyro:** 24 equations (6 static + 18 maytag segments). Each column of $K$ is driven by its own ±ω pairs.
+- **Accel:** 6 static equations per output axis against 4 unknowns (bias plus one row of $K$). Each column of $K$ is driven by one +1 g/−1 g pair.
 
-Here the IMU's Y axis lies on the inner table axis, which stays horizontal. No orientation of this 2-axis table puts gravity on accel Y, so:
+### 6.2 Observability: why the outer axis is horizontal
 
-- accel **Y bias** is observable (it is measured at every static position);
-- the accel **Y column of K** (Y scale factor and the X/Z responses to a Y input) is **not**.
+Rotating about an axis exercises only the two sensor axes perpendicular to it. Whatever lies along the rotation axis keeps the same angle to gravity. So the question is whether the **second** table axis can tip the first one out of horizontal.
 
-The analysis fits only $b$ and the X and Z columns of $K$ for the accelerometer, and reports the Y column as not observable. A real calibration would add a second mounting with the IMU rotated 90° on the platen, or a fixture face that tilts Y into the vertical. The gyro does not have this problem: inner-axis rate steps drive gyro Y directly.
+- **Outer axis vertical** (an azimuth-over-tilt table). The inner axis is perpendicular to the vertical outer axis, so it stays horizontal at every angle. Turning the outer axis only swings it to a new compass heading. Whatever IMU axis lies along the inner axis never sees gravity. An earlier version of this test used that table: the accel Y scale factor, and the response of X and Z to a Y input, were unobservable without a second, re-indexed mounting.
+- **Outer axis horizontal** (this test). The inner axis turns with the outer gimbal. At outer 0 it is vertical; at outer ±90° it is horizontal. Tumble about one axis, tip the other by 90°, tumble again, and every case axis has been up and down. **One mounting, full 9-term accel calibration.**
+
+The gyro needs a rotation about each of its axes, which is the same question in rate. The inner axis carries IMU Z; the outer axis carries Y at inner 0° and X at inner 90°. That is the maytag table above.
+
+What a single mounting still cannot separate is the IMU's misalignment from the fixture's misalignment on the platen. Both are rotations of the same case. The truth curves in the plots include the fixture term (§11.2). That is fine for an IMU that stays on its mount. A reversal (re-mounting the IMU rotated 180°) would separate the two if needed.
 
 ## 7. Fitting across temperature
 
@@ -326,6 +346,10 @@ python -m analysis.thermal check data/thermal_check --coeffs data/thermal_cal/co
 - **Row 2:** scale factor vs temperature. It is fitted to a few ppm, because rate steps at 300 °/s have a huge signal-to-noise ratio.
 - **Row 3:** fit residual by direction. Heating sits above zero and cooling below; the dotted lines are ±ĥ, and the title gives its 1σ from bias wander.
 
+![Accel cal](figures/thermal_report_cal_accel.png)
+
+The accel report has the same layout. The middle panel of row 2 is the result the horizontal-outer table buys: accel Y scale factor, measured at every plateau from the Y up / Y down positions and on top of its truth curve.
+
 ### 11.3 `thermal_check.png`
 
 ![Check](figures/thermal_report_check.png)
@@ -345,27 +369,30 @@ This plot covers the whole check run with the IMU static at Z up. Uncompensated,
 
 | | Truth | Fitted |
 |---|---|---|
-| Gyro SF ppm: X, Y, Z (σ₀) | 500, −800, 1200 | 499.4, −801.8, 1200.0 |
-| Gyro SF tc1 ppm/°C | 120, 100, −180 | 120.00, 100.01, −180.02 |
+| Gyro SF ppm: X, Y, Z (σ₀) | 500, −800, 1200 | 498.4, −801.2, 1198.6 |
+| Gyro SF tc1 ppm/°C | 120, 100, −180 | 119.98, 99.99, −179.94 |
 | Gyro SF tc2 ppm/°C² | 0.8, 1.0, 1.5 | 0.800, 1.000, 1.500 |
-| Gyro bias tc1 °/h/°C | 1.2, −0.9, 2.0 | 1.08, −1.00, 1.94 |
-| Gyro bias at 25 °C, °/h | 12.3, −8.7, 5.1 | 16.2, −6.8, 3.1 (wander) |
-| Gyro dT/dt °/h per °C/min | 2.0, 2.5, 4.0 | 1.8, 3.5, 5.3 |
-| Gyro hysteresis ± °/h (1σ from wander) | 1.5, 1.2, 2.4 | 2.6 (1.6), 0.1 (2.0), 4.3 (1.5) |
-| Accel dT/dt µg per °C/min | 20, 20, 30 | 22, 17, 18 |
-| Accel hysteresis ± µg (1σ from wander) | 24, 18, 36 | 94 (25), 30 (23), 56 (37) |
+| Accel SF ppm: X, Y, Z (σ₀) | 300, −200, 400 | 302.2, −203.8, 395.1 |
+| Accel SF tc1 ppm/°C | −40, −35, −50 | −39.84, −35.01, −50.15 |
+| Accel misalignment needing a Y input, µrad: K_XY, K_ZY | 1200, −800 (incl. fixture) | 1199, −806 |
+| Gyro bias tc1 °/h/°C | 1.2, −0.9, 2.0 | 1.07, −1.00, 1.93 |
+| Gyro bias at 25 °C, °/h | 12.3, −8.7, 5.1 | 17.3, −5.5, 2.2 (wander) |
+| Gyro dT/dt °/h per °C/min | 2.0, 2.5, 4.0 | 1.9, 2.2, 4.4 |
+| Gyro hysteresis ± °/h (1σ from wander) | 1.5, 1.2, 2.4 | 1.7 (1.7), −0.8 (2.1), 4.9 (1.6) |
+| Accel dT/dt µg per °C/min | 20, 20, 30 | 22, 6, 39 |
+| Accel hysteresis ± µg (1σ from wander) | 24, 18, 36 | 99 (25), 16 (23), 61 (36) |
 
-The scale factor and misalignment are recovered almost exactly. The bias slope is good. The bias offset, hysteresis and dT/dt are mostly within 2σ of the scatter that the sensor's own bias wander allows. Accel X hysteresis is the outlier at 2.8σ. Those three are small effects measured against a random walk, which is the honest picture for a MEMS part.
+The scale factor and misalignment are recovered almost exactly, **on all three accel axes**. Accel Y and the two misalignment terms that need a Y input come from the Y up / Y down positions, which only the horizontal-outer table can reach (§6.2). The bias slope is good. The bias offset, hysteresis and dT/dt are mostly within 2σ of the scatter that the sensor's own bias wander allows. Accel X hysteresis is the outlier at 3σ. Those three are small effects measured against a random walk, which is the honest picture for a MEMS part.
 
 **Check run** (new temperatures, new power-on; turn-on draw: gyro −3.0, −2.4, +0.7 °/h):
 
 | | Uncompensated | Compensated | Spec | Noise floor (95 % worst) |
 |---|---|---|---|---|
-| Gyro bias | ±170 °/h | 13.5 °/h worst (X); Y 9.9, Z 12.3 | ±10 °/h | 28 °/h → **WARN** |
-| Gyro scale factor | 11 600 ppm variation | 4 ppm | ±300 ppm | **PASS** |
+| Gyro bias | ±170 °/h | 15.9 °/h worst (X); Y 8.7, Z 12.6 | ±10 °/h | 30 °/h → **WARN** |
+| Gyro scale factor | 11 600 ppm variation | 6 ppm | ±300 ppm | **PASS** |
 | Gyro misalignment | | 8 µrad | ±200 µrad | **PASS** |
-| Accel bias | ±3 390 µg | 218 µg worst | ±300 µg | 520 µg → **PASS** |
-| Accel scale factor (X, Z) | 2 900 ppm variation | 63 ppm | ±300 ppm | **PASS** |
+| Accel bias | ±3 340 µg | 222 µg worst | ±300 µg | 480 µg → **PASS** |
+| Accel scale factor (X, Y, Z) | 2 900 ppm variation | 51 ppm | ±300 ppm | **PASS** |
 
 **The lesson:** compensation removes over 90 % of the thermal error. What is left is dominated by bias random walk over the 39 hours from cal to check, not by the thermal model. A ±10 °/h bias-over-temperature spec is beyond what a sensor with 2 °/h/√h rate random walk can verify with a 25 h calibration. Either the spec, the sensor or the procedure would have to change, for example a shorter ramp test, or in-field bias estimation.
 
@@ -381,15 +408,15 @@ The step test spends most of its 25 hours waiting. A **ramp test** never waits: 
 |---|---|---|
 | Chamber | 25 °C hold 15 min → −40 at 1 °C/min → 60 min dwell → +85 at 1 °C/min → 60 min dwell → 25 at 1 °C/min → 30 min | 17 plateaus, 2 °C/min, 65 min soaks |
 | Die range | −34 … +91 °C (6 °C self-heating) | −34 … +91 °C |
-| Table | Cycles Z up, Z down, X up, X down, 60 s each, the whole run | 4 positions + 18 rate steps per plateau |
-| Duration | **6.9 h** | 24.7 h |
-| Data used | 400 windows of 60 s, continuous in temperature | 17 plateaus |
+| Table | Cycles the 6 tumble positions, 60 s each, the whole run | 6-position tumble + 18-step maytag per plateau |
+| Duration | **6.9 h** | 25.3 h |
+| Data used | 402 windows of 60 s, continuous in temperature | 17 plateaus |
 
 Design choices:
 
 - **1 °C/min.** Slow enough that the die lags the air by a steady 10 °C (τ × rate, with τ ≈ 600 s) instead of a growing gap. It also excites the dT/dt term. Niu et al. (2013) use similar rates for low-cost IMUs.
 - **Dwells at the extremes.** They give the die time to reach the endpoints, so the fit covers the full range. They are also what makes dT/dt and hysteresis separable (§13.3).
-- **Static positions only.** The four positions give accel bias, accel X/Z scale factor and the misalignment terms they excite. For the gyro they give only bias: a static IMU sees Earth rate, 15 °/h, about 10⁻⁵ of the ±300 °/s rate steps. **A static ramp cannot calibrate gyro scale factor or misalignment.** The ramp coefficient file borrows those from the step calibration. A ramp-only program would add a short rate test at room temperature, or a ramp with continuous rotation.
+- **Static positions only.** The six tumble positions give the full accel model: bias, scale factor and misalignment on all three axes, the same as the step test (§6.2). For the gyro they give only bias: a static IMU sees Earth rate, 15 °/h, about 10⁻⁵ of the ±300 °/s rate steps. **A static ramp cannot calibrate gyro scale factor or misalignment.** The ramp coefficient file borrows those from the step calibration. A ramp-only program would add a short rate test at room temperature, or a ramp with continuous rotation.
 
 ### 13.2 One global regression
 
@@ -406,7 +433,7 @@ $$
 $$
 
 - $d_k$ is the direction of the last ramp: −1 while cooling (and in the dwell after it), +1 while heating, 0 before the first ramp. With the backlash hysteresis model of §4, the hysteresis offset is $h\,d$ once the die has moved more than the loop width since the last reversal.
-- **Windows within 10 °C of a reversal are left out** (49 of 400): the hysteresis is still switching there, and $h\,d$ would be wrong. The loop width in the model is 6 °C.
+- **Windows within 10 °C of a reversal are left out** (50 of 402): the hysteresis is still switching there, and $h\,d$ would be wrong. The loop width in the model is 6 °C.
 - $\delta$ absorbs linear drift over the run, as in §7.2.
 - $\dot T$ is the same causal 60 s difference the firmware uses (§8).
 
@@ -426,29 +453,29 @@ At 1 °C/min the die runs 10 °C behind the air (self-heating removed). If the f
 
 Calibration terms, gyro (± = 1σ from bias wander, Monte Carlo through the same fit; truth from the answer key):
 
-| | Ramp (6.9 h) | Steps (24.7 h) | Truth |
+| | Ramp (6.9 h) | Steps (25.3 h) | Truth |
 |---|---|---|---|
-| Bias at 25 °C, °/h | 12.8 ± 3.3, −12.2 ± 3.9, 3.7 ± 3.2 | 16.2, −6.8, 3.1 | 12.3, −8.7, 5.1 |
-| Bias slope, °/h/°C | 1.24, −0.96, 2.01 (± 0.05) | 1.08, −1.00, 1.94 | 1.2, −0.9, 2.0 |
-| dT/dt, °/h per °C/min | 1.2 ± 1.6, 4.7 ± 1.9, 4.7 ± 2.0 | 1.8, 3.5, 5.3 | 2.0, 2.5, 4.0 |
-| Hysteresis ±, °/h | 2.8 ± 1.6, 1.6 ± 1.9, 1.3 ± 1.9 | 2.6, 0.1, 4.3 | 1.5, 1.2, 2.4 |
-| Bias-curve shape error vs truth, °/h | 1.9, 3.6, 2.0 | 4.7, 2.7, 4.0 | |
+| Bias at 25 °C, °/h | 12.9 ± 3.3, −12.3 ± 3.9, 3.7 ± 3.2 | 17.3, −5.5, 2.2 | 12.3, −8.7, 5.1 |
+| Bias slope, °/h/°C | 1.24, −0.96, 2.00 (± 0.05) | 1.07, −1.00, 1.93 | 1.2, −0.9, 2.0 |
+| dT/dt, °/h per °C/min | 1.2 ± 1.7, 4.9 ± 2.0, 4.6 ± 2.0 | 1.9, 2.2, 4.4 | 2.0, 2.5, 4.0 |
+| Hysteresis ±, °/h | 2.9 ± 1.6, 1.8 ± 1.9, 1.4 ± 1.9 | 1.7, −0.8, 4.9 | 1.5, 1.2, 2.4 |
+| Bias-curve shape error vs truth, °/h | 2.1, 3.6, 1.9 | 3.3, 3.1, 5.7 | |
 
-The ramp's bias curve is at least as good as the step cal's. It has 400 points spread over the range instead of 17, and the run is short, so less random walk builds up inside it. Its dT/dt and hysteresis are as uncertain as the step cal's: they are small effects against the same bias wander. The accel results follow the same pattern. Accel X and Z scale factor at 25 °C come out at 297.7 and 397.6 ppm from the ramp and 305.8 and 394.9 ppm from the steps, against a truth of 300 and 400 ppm.
+The ramp's bias curve is at least as good as the step cal's. It has 400 points spread over the range instead of 17, and the run is short, so less random walk builds up inside it. Its dT/dt and hysteresis are as uncertain as the step cal's: they are small effects against the same bias wander. The accel results follow the same pattern. Accel scale factor at 25 °C comes out at 296.4, −203.7 and 404.9 ppm from the ramp and 302.2, −203.8 and 395.1 ppm from the steps, against a truth of 300, −200 and 400 ppm. With the six tumble positions, the ramp now calibrates accel Y as well.
 
 The check run (the same data, compensated twice):
 
 | Compensated, worst over the check run | Ramp coefficients | Step coefficients | Spec |
 |---|---|---|---|
-| Gyro bias | 16.2 °/h (X 9.4, Y 16.2, Z 10.7) | 13.5 °/h (X 13.5, Y 9.9, Z 12.3) | ±10 °/h, WARN for both |
-| Gyro scale factor | 4 ppm (borrowed from the step cal) | 4 ppm | ±300 ppm |
-| Accel bias | 298 µg | 218 µg | ±300 µg |
-| Accel scale factor | 64 ppm | 63 ppm | ±300 ppm |
-| Noise floor, gyro bias (95 % worst) | 23 °/h | 28 °/h | |
+| Gyro bias | 14.8 °/h (X 9.5, Y 14.8, Z 11.0) | 15.9 °/h (X 15.9, Y 8.7, Z 12.6) | ±10 °/h, WARN for both |
+| Gyro scale factor | 6 ppm (borrowed from the step cal) | 6 ppm | ±300 ppm |
+| Accel bias | 322 µg (WARN: above spec, below the 445 µg floor) | 222 µg | ±300 µg |
+| Accel scale factor | 47 ppm | 51 ppm | ±300 ppm |
+| Noise floor, gyro bias (95 % worst) | 23 °/h | 30 °/h | |
 
 ![Check run with ramp vs step coefficients](figures/thermal_report_ramp_compare.png)
 
-The two sets of check-run points differ mostly by a **constant**. Each calibration absorbed a different random amount of bias wander into its 25 °C offset, and that offset carries straight into the check run. Neither test can do better than its own random walk. The ramp's noise floor is lower because it is shorter.
+The two sets of check-run points differ mostly by a **constant**. Here the ramp's offset happened to land worse for accel Z and better for gyro X; another seed could swap that. Each calibration absorbed a different random amount of bias wander into its 25 °C offset, and that offset carries straight into the check run. Neither test can do better than its own random walk. The ramp's noise floor is lower because it is shorter.
 
 ### 13.6 Which test to use
 
@@ -482,7 +509,7 @@ In the gyro report, the top row shows the bias at every 60 s window with dT/dt, 
 4. Choose the soak from the thermal time constants, with margin. Then verify it on every plateau with a resolvable criterion: a least-squares die slope, and the die change across the measurement window.
 5. Measure scale factor and misalignment at temperature with rate steps, not just static bias.
 6. Use ±rate pairs and whole-turn durations.
-7. Check observability: every column of K you claim must be excited.
+7. Check observability: every column of K you claim must be excited. On a 2-axis table that depends on the geometry: an outer axis that can tip the inner one (here horizontal) reaches every case axis in one mounting.
 8. Fit with centred temperature and the lowest order that whitens the residual.
 9. Fit the dT/dt term with the same causal estimator the firmware will use.
 10. Check at **new temperatures after a new power-on**, and compare the residual with a noise floor before declaring FAIL.

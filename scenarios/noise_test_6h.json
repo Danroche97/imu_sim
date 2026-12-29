@@ -9,7 +9,7 @@
   "site": {"latitude_deg": 40.0, "height_m": 300.0},
 
   "table": {
-    "zero_heading_deg": 37.25,
+    "zero_heading_deg": 37.25, "geometry": "outer_horizontal",
     "profile": {"type": "static", "outer_deg": 0.0, "inner_deg": 0.0},
     "encoder_noise_arcsec": 0.05,
     "rate_noise_dps": 1e-5

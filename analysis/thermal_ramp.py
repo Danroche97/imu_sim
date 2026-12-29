@@ -5,7 +5,7 @@ step (soak) calibration on the same check run.
                                     --check data/thermal_check          # -> coefficients.json, report, thermal_ramp_*.png
 
 The chamber ramps 25 -> -40 -> +85 -> 25 C at 1 C/min with dwells at the ends while the table cycles through
-four static positions (Z up/down, X up/down), 60 s each. Every static window k gives one row of means, and
+the six tumble positions (each case axis up and down), 60 s each. Every static window k gives one row of means, and
 one global least-squares fit per axis j (die temperature T, dT = T - 25 C, f = ideal specific force, w = Earth rate):
 
     accel:  y_j - f_j = sum_k b_k dT^k + (sum_k s_k dT^k) f_j + sum_m M_jm f_m + c dT/dt + h d + delta (t - t_mean)
@@ -13,9 +13,9 @@ one global least-squares fit per axis j (die temperature T, dT = T - 25 C, f = i
 
 d is the direction of the last ramp (-1 cooling, +1 heating, 0 before the first). Rows within EXCL_C of a
 reversal are left out of the fit, because the hysteresis state is still switching there. Columns that need
-an input the positions never give are dropped: accel Y scale factor and the X/Z response to a Y input
-(accel Y stays horizontal), and the gyro scale factor and misalignment (a static IMU sees only Earth rate,
-15 deg/h). The gyro SF and misalignment are taken from the step calibration (--step-coeffs).
+an input the positions never give are dropped automatically. With the full tumble every accel column is
+excited; the gyro scale factor and misalignment never are (a static IMU sees only Earth rate, 15 deg/h),
+so they are taken from the step calibration (--step-coeffs).
 
 dT/dt and hysteresis both flip sign with ramp direction. With one ramp rate they would be confounded; the
 dwells separate them, because the rate decays to zero there while the hysteresis state holds.
@@ -262,7 +262,7 @@ def ramp_checks(res):
         v = res["vs_step"]
         add(C, "gyro bias model vs step cal", "PASS", "max difference over −34…91 °C: " + ", ".join(f"{AX[j]} {v['gyro']['bias_max_diff'][j]:.1f}" for j in range(3)) + " °/h")
         add(C, "accel model vs step cal", "PASS", "bias " + ", ".join(f"{AX[j]} {v['accel']['bias_max_diff'][j]:.0f}" for j in range(3)) + " µg; SF "
-            + ", ".join(f"{AX[j]} {v['accel']['sf_max_diff_ppm'][j]:.0f}" for j in (0, 2)) + " ppm")
+            + ", ".join(f"{AX[j]} {v['accel']['sf_max_diff_ppm'][j]:.0f}" for j in range(3) if v['accel']['sf_max_diff_ppm'][j] is not None) + " ppm")
     if "vs_truth" in res:
         v = res["vs_truth"]
         for s, un, f in (("gyro", "°/h", "{:.1f}"), ("accel", "µg", "{:.0f}")):
@@ -270,7 +270,11 @@ def ramp_checks(res):
                 "; ".join(f"{n}: shape error " + ", ".join(f"{AX[j]} " + f.format(v[n][s]["shape"][j]) for j in range(3))
                           + f" {un} (with offset: worst " + f.format(max(v[n][s]["max"])) + ")" for n in v))
     add(C, "gyro scale factor and misalignment", "WARN", coef["gyro"]["sf_source"])
-    add(C, "accel Y scale factor", "WARN", "not observable: accel Y lies on the inner table axis and never sees gravity")
+    miss = [AX[j] for j in range(3) if coef["accel"]["sf_poly_ppm"][j] is None]
+    if miss:
+        add(C, f"accel {'/'.join(miss)} scale factor", "WARN", "not observable: no position puts gravity on this axis")
+    else:
+        add(C, "accel positions cover every axis", "PASS", "6 positions put each accel through ±1 g: full scale factor and misalignment from the ramp")
     for name, key in (("ramp", "check_ramp"), ("step", "check_step")):
         if key in res:
             for c in res[key]["checks"]:

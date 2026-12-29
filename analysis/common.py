@@ -34,7 +34,7 @@ class Dataset:
     def expected(self):
         """Truth transformed to the IMU frame with the nominal mounting (mean over the run)."""
         site, tr = self.meta["site"], self.truth
-        table = frames.TwoAxisTable(self.meta["table"]["zero_heading_deg"])
+        table = frames.table_from(self.meta["table"])
         C_PB = np.array(self.meta["mounting"]["nominal_C_PB"], float)
         w, f = frames.ideal_imu(table, C_PB, site["latitude_deg"], site["gravity_m_s2"],
                                 np.radians(tr["outer_pos_deg"]), np.radians(tr["inner_pos_deg"]),
